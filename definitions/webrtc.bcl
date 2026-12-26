@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol webrtc {
+  version "1"
+  tier "C"
+  oracle "browsers"
+  bearer "udp ice dtls_srtp sctp"
+  security "dtls"
+  framing "rtp + sctp_datachannel"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    consent_freshness "timer"
+    bundle_policy "negotiated"
+    rtcp_mux "required"
+  }
+}
+
+map datachannel {
+  wire "datachannel"
+  target "stream.message"
+  args ""
+}
+
+map track {
+  wire "track"
+  target "media.frame"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option ice_consent_interval {
+  type "seconds"
+  default 5
+}
+
+message offer {
+  field sdp { wire "string" }
+  field ufrag { wire "string" }
+  field fingerprint { wire "string" }
+}
+
+message datachannel {
+  field label { wire "string" }
+  field stream_id { wire "u16be" }
+  field payload { wire "bytes" }
+}
+
+message answer {
+  field sdp { wire "string" }
+  field ufrag { wire "string" }
+  field fingerprint { wire "string" }
+}
+
+message ice_candidate {
+  field candidate { wire "string" }
+  field sdp_mid { wire "string" optional true }
+  field sdp_mline_index { wire "u16" optional true }
+}
+
+message dtls_handshake {
+  field role { wire "token" constraint "in {client, server}" }
+  field fingerprint { wire "string" }
+  field srtp_profile { wire "u16be" }
+}
+
+message rtp_track {
+  field mid { wire "string" }
+  field kind { wire "token" constraint "in {audio, video}" }
+  field ssrc { wire "u32be" }
+  field codecs { wire "string" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "signaling", "connecting", "disconnected"]
+  transitions [
+    { from "initial" event "DATACHANNEL" to "active" args "" action "" },
+    { from "active" event "DATACHANNEL" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "OFFER" to "signaling" args "" action "" },
+    { from "signaling" event "ANSWER" to "connecting" args "" action "" },
+    { from "connecting" event "ICE_CONNECTED" to "active" args "" action "" },
+    { from "active" event "ICE_DISCONNECTED" to "disconnected" args "" action "" },
+    { from "disconnected" event "ICE_RESTART" to "signaling" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "ice_failed" wire "ice_connection_state_failed" },
+    { name "dtls_handshake_failed" wire "dtls_handshake_failure" },
+    { name "sdp_parse_error" wire "invalid_sdp" },
+  ]
+}

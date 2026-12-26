@@ -1,0 +1,92 @@
+bcl { edition 2 strict true }
+
+protocol fix {
+  version "4.4"
+  tier "A"
+  oracle "QuickFIX interop"
+  bearer "tcp | tls"
+  security "logon credentials"
+  framing "tag_value SOH checksum"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    sequence_recovery "resend_gapfill"
+    poss_dup_flag "required_on_resend"
+    gap_fill "sequence_reset"
+  }
+}
+
+map NewOrderSingle {
+  wire "NewOrderSingle"
+  target "document.submit"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option heartbeat_seconds {
+  type "seconds"
+  default 30
+}
+
+message message {
+  field begin_string { wire "string" }
+  field body_length { wire "u32" }
+  field msg_type { wire "token" }
+  field fields { wire "string" repeated true }
+  field checksum { wire "string" }
+}
+
+message logon {
+  field heartbeat_seconds { wire "u32" }
+  field reset_seq { wire "bool" }
+}
+
+message heartbeat {
+  field test_req_id { wire "string" optional true }
+}
+
+message test_request {
+  field test_req_id { wire "string" }
+}
+
+message resend_request {
+  field begin_seq { wire "u32" }
+  field end_seq { wire "u32" }
+}
+
+message execution_report {
+  field order_id { wire "string" }
+  field exec_id { wire "string" }
+  field exec_type { wire "token" }
+  field ord_status { wire "token" }
+  field cum_qty { wire "decimal" }
+  field avg_px { wire "decimal" }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_heartbeat"]
+  transitions [
+    { from "initial" event "NEWORDERSINGLE" to "active" args "" action "" },
+    { from "active" event "NEWORDERSINGLE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "LOGON" to "active" args "" action "" },
+    { from "active" event "TEST_REQUEST" to "awaiting_heartbeat" args "" action "" },
+    { from "awaiting_heartbeat" event "HEARTBEAT" to "active" args "" action "" },
+    { from "active" event "LOGOUT" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "session_reject" wire "35_3_reject" },
+    { name "business_reject" wire "35_j_business_reject" },
+    { name "seq_too_low" wire "msg_seq_num_too_low" },
+  ]
+}

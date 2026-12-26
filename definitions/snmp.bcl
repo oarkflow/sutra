@@ -1,0 +1,106 @@
+bcl { edition 2 strict true }
+
+protocol snmp {
+  version "3"
+  tier "B"
+  oracle "net-snmp tools"
+  bearer "udp"
+  security "usm_v3 | community_v2c"
+  framing "asn1_ber tlv"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    max_message "configurable"
+    usm_time_window "150_seconds"
+    max_varbinds "implementation_declared"
+  }
+}
+
+map Get_GetBulk {
+  wire "Get/GetBulk"
+  target "device.read"
+  args ""
+}
+
+map Trap {
+  wire "Trap"
+  target "pubsub.publish"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option request_timeout {
+  type "seconds"
+  default 5
+}
+
+message message {
+  field version { wire "u32" }
+  field community { wire "string" optional true }
+  field pdu { wire "bytes" }
+}
+
+message varbind {
+  field oid { wire "string" }
+  field value { wire "bytes" }
+}
+
+message get_request {
+  field request_id { wire "i32" }
+  field error_status { wire "u8" }
+  field error_index { wire "u8" }
+  field varbinds { wire "bytes" repeated true }
+}
+
+message get_bulk {
+  field request_id { wire "i32" }
+  field non_repeaters { wire "u8" }
+  field max_repetitions { wire "u8" }
+  field varbinds { wire "bytes" repeated true }
+}
+
+message trap {
+  field enterprise { wire "string" }
+  field agent_addr { wire "string" }
+  field generic_trap { wire "u8" constraint "in 0..6" }
+  field specific_trap { wire "u32" }
+  field timestamp { wire "u32" }
+  field varbinds { wire "bytes" repeated true }
+}
+
+message usm_params {
+  field engine_id { wire "bytes" }
+  field engine_boots { wire "u32" }
+  field engine_time { wire "u32" }
+  field user_name { wire "string" }
+  field auth_params { wire "bytes" }
+  field priv_params { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_response"]
+  transitions [
+    { from "initial" event "GET_GETBULK" to "active" args "" action "" },
+    { from "active" event "GET_GETBULK" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "GET" to "awaiting_response" args "" action "" },
+    { from "awaiting_response" event "RESPONSE" to "active" args "" action "" },
+    { from "awaiting_response" event "TIMEOUT" to "active" args "" action "" },
+    { from "active" event "TRAP" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "too_big" wire "error_status_1_too_big" },
+    { name "no_such_name" wire "error_status_2_no_such_name" },
+    { name "authorization_error" wire "error_status_16_authorization_error" },
+  ]
+}

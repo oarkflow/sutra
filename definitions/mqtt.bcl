@@ -1,0 +1,107 @@
+bcl { edition 2 strict true }
+
+protocol mqtt {
+  version "5.0"
+  tier "B"
+  oracle "mosquitto, paho clients"
+  bearer "tcp | tls | websocket"
+  security "none | tls | auth_packet"
+  framing "fixed_header varint_length"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_packet "256mb"
+    unknown_fields "reject"
+    receive_maximum "declared_in_connack"
+    topic_alias_maximum "declared"
+  }
+}
+
+map PUBLISH {
+  wire "PUBLISH"
+  target "pubsub.publish"
+  args ""
+}
+
+map SUBSCRIBE {
+  wire "SUBSCRIBE"
+  target "pubsub.subscribe"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option keepalive {
+  type "seconds"
+  default 60
+}
+
+message connect {
+  field client_id { wire "string" }
+  field keepalive { wire "u16be" }
+  field clean_start { wire "bool" }
+  field properties { wire "bytes" }
+}
+
+message publish {
+  field topic { wire "string" }
+  field payload { wire "bytes" }
+  field qos { wire "u8" constraint "in 0..2" }
+  field retain { wire "bool" }
+  field packet_id { wire "u16be" optional true }
+}
+
+message subscribe {
+  field packet_id { wire "u16be" }
+  field filters { wire "string" repeated true }
+}
+
+message connack {
+  field session_present { wire "bool" }
+  field reason_code { wire "u8" }
+  field properties { wire "bytes" }
+}
+
+message puback {
+  field packet_id { wire "u16be" }
+  field reason_code { wire "u8" }
+  field properties { wire "bytes" }
+}
+
+message unsubscribe {
+  field packet_id { wire "u16be" }
+  field filters { wire "string" repeated true }
+  field properties { wire "bytes" }
+}
+
+message disconnect {
+  field reason_code { wire "u8" }
+  field properties { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "connecting"]
+  transitions [
+    { from "initial" event "PUBLISH" to "active" args "" action "" },
+    { from "active" event "PUBLISH" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CONNECT" to "connecting" args "" action "" },
+    { from "connecting" event "CONNACK" to "active" args "" action "" },
+    { from "active" event "PINGREQ" to "active" args "" action "" },
+    { from "active" event "DISCONNECT" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "not_authorized" wire "135_not_authorized" },
+    { name "topic_name_invalid" wire "144_topic_name_invalid" },
+    { name "quota_exceeded" wire "151_quota_exceeded" },
+  ]
+}

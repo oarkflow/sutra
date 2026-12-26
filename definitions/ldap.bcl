@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol ldap {
+  version "3"
+  tier "B"
+  oracle "ldapsearch"
+  bearer "tcp | tls(starttls)"
+  security "simple_bind | sasl"
+  framing "asn1_ber tlv"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_message "configurable"
+    referrals "returned_not_chased_by_default"
+    paged_results "control_1_2_840_113556_1_4_319"
+  }
+}
+
+map searchRequest {
+  wire "searchRequest"
+  target "query.search"
+  args ""
+}
+
+map bindRequest {
+  wire "bindRequest"
+  target "security.authenticate"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option search_size_limit {
+  type "count"
+  default 1000
+}
+
+message message {
+  field message_id { wire "u32" }
+  field operation { wire "bytes" }
+}
+
+message search {
+  field base_dn { wire "string" }
+  field scope { wire "u8" constraint "in 0..2" }
+  field filter { wire "bytes" }
+  field attributes { wire "string" repeated true }
+}
+
+message bind_request {
+  field version { wire "u8" constraint "== 3" }
+  field dn { wire "string" }
+  field authentication { wire "bytes" }
+}
+
+message search_result_entry {
+  field dn { wire "string" }
+  field attributes { wire "bytes" repeated true }
+}
+
+message modify_request {
+  field dn { wire "string" }
+  field changes { wire "bytes" repeated true }
+}
+
+message extended_request {
+  field request_name { wire "string" }
+  field request_value { wire "bytes" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "bound", "tls_negotiating"]
+  transitions [
+    { from "initial" event "SEARCHREQUEST" to "active" args "" action "" },
+    { from "active" event "SEARCHREQUEST" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "BIND_REQUEST" to "bound" args "" action "" },
+    { from "bound" event "SEARCH" to "active" args "" action "" },
+    { from "bound" event "START_TLS" to "tls_negotiating" args "" action "" },
+    { from "tls_negotiating" event "TLS_ESTABLISHED" to "initial" args "" action "" },
+    { from "active" event "UNBIND" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_credentials" wire "49_invalid_credentials" },
+    { name "no_such_object" wire "32_no_such_object" },
+    { name "size_limit_exceeded" wire "4_size_limit_exceeded" },
+  ]
+}

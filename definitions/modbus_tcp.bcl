@@ -1,0 +1,107 @@
+bcl { edition 2 strict true }
+
+protocol modbus_tcp {
+  version "1.1b3"
+  tier "A"
+  oracle "modbus simulators, pymodbus"
+  bearer "tcp(502)"
+  security "none | tls variant"
+  framing "mbap length_prefixed pdu"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_pdu 253
+    transaction_id_echo "required"
+    max_adu 260
+  }
+}
+
+map function_0x03 {
+  wire "function 0x03"
+  target "device.read_registers"
+  args ""
+}
+
+map function_0x10 {
+  wire "function 0x10"
+  target "device.write_registers"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option connect_timeout {
+  type "seconds"
+  default 5
+}
+
+message request {
+  field txn { wire "u16be" }
+  field proto { wire "u16be" }
+  field length { wire "u16be" }
+  field unit { wire "u8" }
+  field function { wire "u8" }
+  field address { wire "u16be" }
+  field count { wire "u16be" constraint "in 1..125" }
+}
+
+message response {
+  field txn { wire "u16be" }
+  field unit { wire "u8" }
+  field function { wire "u8" }
+  field values { wire "u16be" repeated true }
+}
+
+message read_input_registers {
+  field txn { wire "u16be" }
+  field unit { wire "u8" }
+  field address { wire "u16be" }
+  field count { wire "u16be" constraint "in 1..125" }
+}
+
+message write_single_coil {
+  field txn { wire "u16be" }
+  field unit { wire "u8" }
+  field address { wire "u16be" }
+  field value { wire "u16be" constraint "in {0, 65280}" }
+}
+
+message exception_response {
+  field txn { wire "u16be" }
+  field unit { wire "u8" }
+  field function { wire "u8" }
+  field code { wire "u8" constraint "in 1..11" }
+}
+
+message read_device_identification {
+  field txn { wire "u16be" }
+  field unit { wire "u8" }
+  field object_id { wire "u8" }
+  field objects { wire "bytes" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_response"]
+  transitions [
+    { from "initial" event "FUNCTION" to "active" args "" action "" },
+    { from "active" event "FUNCTION" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "READ_INPUT" to "awaiting_response" args "" action "" },
+    { from "awaiting_response" event "RESPONSE" to "active" args "" action "" },
+    { from "awaiting_response" event "EXCEPTION" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "illegal_data_value" wire "exception_03_illegal_data_value" },
+    { name "gateway_path_unavailable" wire "exception_10_gateway_path_unavailable" },
+    { name "gateway_target_failed" wire "exception_11_gateway_target_failed_to_respond" },
+  ]
+}

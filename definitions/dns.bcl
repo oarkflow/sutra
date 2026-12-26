@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol dns {
+  version "1035"
+  tier "B"
+  oracle "dig, delv"
+  bearer "udp | tcp | tls | https | quic"
+  security "none | tls"
+  framing "fixed_header labels compression"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    edns0 "negotiated"
+    truncate_to_tcp "true"
+    dns_cookie "optional_rfc7873"
+    qname_minimisation "client_side"
+  }
+}
+
+map query {
+  wire "query"
+  target "control.resolve"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option edns_udp_size {
+  type "bytes"
+  default 1232
+}
+
+message query {
+  field id { wire "u16be" }
+  field flags { wire "u16be" }
+  field qname { wire "string" }
+  field qtype { wire "u16be" }
+  field qclass { wire "u16be" }
+}
+
+message answer {
+  field name { wire "string" }
+  field type { wire "u16be" }
+  field ttl { wire "u32be" }
+  field rdata { wire "bytes" }
+}
+
+message edns_opt {
+  field udp_size { wire "u16be" }
+  field extended_rcode { wire "u8" }
+  field version { wire "u8" }
+  field flags { wire "u16be" }
+  field options { wire "bytes" }
+}
+
+message soa_record {
+  field mname { wire "string" }
+  field rname { wire "string" }
+  field serial { wire "u32be" }
+  field refresh { wire "i32be" }
+  field retry { wire "i32be" }
+  field expire { wire "i32be" }
+  field minimum { wire "u32be" }
+}
+
+message mx_record {
+  field preference { wire "u16be" }
+  field exchange { wire "string" }
+}
+
+message notify {
+  field id { wire "u16be" }
+  field zone { wire "string" }
+  field serial { wire "u32be" }
+}
+
+session main {
+  states ["initial", "active", "closed", "transferring"]
+  transitions [
+    { from "initial" event "QUERY" to "active" args "" action "" },
+    { from "active" event "QUERY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "NOTIFY" to "active" args "" action "" },
+    { from "active" event "AXFR" to "transferring" args "" action "" },
+    { from "transferring" event "AXFR_END" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "servfail" wire "rcode_2_servfail" },
+    { name "nxdomain" wire "rcode_3_nxdomain" },
+    { name "refused" wire "rcode_5_refused" },
+  ]
+}

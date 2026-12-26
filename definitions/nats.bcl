@@ -1,0 +1,105 @@
+bcl { edition 2 strict true }
+
+protocol nats {
+  version "2.x"
+  tier "A"
+  oracle "nats CLI"
+  bearer "tcp | tls"
+  security "token | nkey | tls"
+  framing "lines + bulk"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_payload "1mb"
+    headers "negotiated"
+    jetstream "optional_domain"
+  }
+}
+
+map PUB {
+  wire "PUB"
+  target "pubsub.publish"
+  args ""
+}
+
+map SUB {
+  wire "SUB"
+  target "pubsub.subscribe"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option ping_interval {
+  type "seconds"
+  default 120
+}
+
+message pub {
+  field subject { wire "string" }
+  field reply_to { wire "string" optional true }
+  field payload { wire "bytes" }
+}
+
+message sub {
+  field subject { wire "string" }
+  field queue { wire "string" optional true }
+  field sid { wire "string" }
+}
+
+message info {
+  field server_id { wire "string" }
+  field version { wire "string" }
+  field max_payload { wire "u32" }
+  field headers { wire "bool" }
+  field jetstream { wire "bool" }
+}
+
+message connect {
+  field verbose { wire "bool" }
+  field pedantic { wire "bool" }
+  field name { wire "string" optional true }
+  field auth_token { wire "string" optional true }
+}
+
+message msg {
+  field subject { wire "string" }
+  field sid { wire "string" }
+  field reply_to { wire "string" optional true }
+  field payload { wire "bytes" }
+}
+
+message hmsg {
+  field subject { wire "string" }
+  field sid { wire "string" }
+  field header_bytes { wire "u32" }
+  field total_bytes { wire "u32" }
+  field payload { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "connecting", "awaiting_pong"]
+  transitions [
+    { from "initial" event "PUB" to "active" args "" action "" },
+    { from "active" event "PUB" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "INFO" to "connecting" args "" action "" },
+    { from "connecting" event "CONNECT" to "active" args "" action "" },
+    { from "active" event "PING" to "awaiting_pong" args "" action "" },
+    { from "awaiting_pong" event "PONG" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "slow_consumer" wire "slow_consumer" },
+    { name "maximum_payload_exceeded" wire "maximum_payload_exceeded" },
+    { name "stale_connection" wire "stale_connection" },
+  ]
+}

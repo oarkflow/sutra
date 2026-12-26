@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol stomp {
+  version "1.2"
+  tier "A"
+  oracle "ActiveMQ clients"
+  bearer "tcp | websocket"
+  security "login_passcode"
+  framing "headers + body + NUL"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    heart_beat "negotiated"
+    content_length "optional_but_recommended"
+    receipt_on_disconnect "required_for_clean_close"
+  }
+}
+
+map SEND {
+  wire "SEND"
+  target "queue.publish"
+  args ""
+}
+
+map SUBSCRIBE {
+  wire "SUBSCRIBE"
+  target "queue.consume"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option heart_beat_ms {
+  type "count"
+  default 10000
+}
+
+message frame {
+  field command { wire "token" }
+  field headers { wire "string" repeated true }
+  field body { wire "bytes" }
+}
+
+message receipt {
+  field id { wire "string" }
+}
+
+message connect {
+  field accept_version { wire "string" }
+  field host { wire "string" }
+  field heart_beat { wire "string" }
+  field login { wire "string" optional true }
+}
+
+message send {
+  field destination { wire "string" }
+  field content_type { wire "string" optional true }
+  field transaction { wire "string" optional true }
+  field body { wire "bytes" }
+}
+
+message subscribe {
+  field destination { wire "string" }
+  field id { wire "string" }
+  field ack { wire "token" constraint "in {auto, client, client_individual}" }
+}
+
+message ack {
+  field id { wire "string" }
+  field transaction { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "connecting", "transactional"]
+  transitions [
+    { from "initial" event "SEND" to "active" args "" action "" },
+    { from "active" event "SEND" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CONNECT" to "connecting" args "" action "" },
+    { from "connecting" event "CONNECTED" to "active" args "" action "" },
+    { from "active" event "BEGIN" to "transactional" args "" action "" },
+    { from "transactional" event "COMMIT" to "active" args "" action "" },
+    { from "transactional" event "ABORT" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_destination" wire "error_invalid_destination" },
+    { name "heartbeat_timeout" wire "heart_beat_timeout" },
+    { name "transaction_unknown" wire "error_unknown_transaction" },
+  ]
+}

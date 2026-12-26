@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol cbor {
+  version "8949"
+  tier "A"
+  oracle "cbor.me vectors"
+  bearer "in-process"
+  security "none"
+  framing "major_type items"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    deterministic "profile"
+    indefinite_length "forbidden_in_deterministic"
+    tag_registry "iana"
+  }
+}
+
+map decode {
+  wire "decode"
+  target "codec.decode"
+  args ""
+}
+
+map encode {
+  wire "encode"
+  target "codec.encode"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_nesting_depth {
+  type "count"
+  default 128
+}
+
+message item {
+  field major { wire "bits" constraint "(3)" }
+  field additional { wire "bits" constraint "(5)" }
+  field argument { wire "varint" }
+}
+
+message tagged {
+  field tag { wire "u64" }
+  field value { wire "bytes" }
+}
+
+message array {
+  field length { wire "varint" }
+  field items { wire "bytes" repeated true }
+  field indefinite { wire "bool" }
+}
+
+message cbor_map {
+  field length { wire "varint" }
+  field pairs { wire "bytes" repeated true }
+  field indefinite { wire "bool" }
+}
+
+message text_string {
+  field length { wire "varint" }
+  field utf8 { wire "string" }
+  field indefinite { wire "bool" }
+}
+
+message byte_string {
+  field length { wire "varint" }
+  field data { wire "bytes" constraint "[length]" }
+  field indefinite { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "DECODE" to "active" args "" action "" },
+    { from "active" event "DECODE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "ENCODE" to "active" args "" action "" },
+    { from "active" event "VALIDATE" to "active" args "" action "" },
+    { from "any" event "RESET" to "initial" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_utf8" wire "invalid_utf8_text_string" },
+    { name "reserved_additional_info" wire "reserved_additional_information" },
+    { name "duplicate_map_key" wire "duplicate_map_key_deterministic" },
+  ]
+}

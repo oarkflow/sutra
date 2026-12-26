@@ -1,0 +1,96 @@
+bcl { edition 2 strict true }
+
+protocol at_commands {
+  version "3GPP 27.007"
+  tier "A"
+  oracle "modem hardware"
+  bearer "serial"
+  security "sim_pin"
+  framing "lines AT responses"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    timeout "per_command"
+    echo "configurable_ate"
+    result_codes "verbose_or_numeric"
+  }
+}
+
+map command {
+  wire "command"
+  target "device.command"
+  args ""
+}
+
+map unsolicited {
+  wire "unsolicited"
+  target "pubsub.publish"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option command_timeout {
+  type "seconds"
+  default 10
+}
+
+message command {
+  field text { wire "string" }
+}
+
+message response {
+  field code { wire "token" }
+  field lines { wire "string" repeated true }
+}
+
+message pin_entry {
+  field pin { wire "digits" }
+  field puk { wire "digits" optional true }
+  field new_pin { wire "digits" optional true }
+}
+
+message registration {
+  field stat { wire "u8" constraint "in 0..5" }
+  field lac { wire "string" optional true }
+  field cell_id { wire "string" optional true }
+  field access_technology { wire "u8" optional true }
+}
+
+message sms_pdu {
+  field length { wire "u16" }
+  field smsc { wire "string" optional true }
+  field tpdu_type { wire "token" constraint "in {submit, deliver}" }
+  field pdu { wire "bytes" }
+}
+
+message signal_quality {
+  field rssi { wire "u8" constraint "in 0..31" }
+  field ber { wire "u8" constraint "in 0..7" }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "COMMAND" to "active" args "" action "" },
+    { from "active" event "COMMAND" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CPIN_READY" to "active" args "" action "" },
+    { from "active" event "CREG_UPDATE" to "active" args "" action "" },
+    { from "active" event "CMTI_SMS_RECEIVED" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "sim_pin_required" wire "+CME_ERROR_11" },
+    { name "no_network_service" wire "+CME_ERROR_30" },
+    { name "sms_failure" wire "+CMS_ERROR" },
+  ]
+}

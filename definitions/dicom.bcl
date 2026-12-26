@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol dicom {
+  version "3.0"
+  tier "B"
+  oracle "dcmtk tools"
+  bearer "tcp"
+  security "none | tls"
+  framing "pdu tlv items"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    presentation_contexts "negotiated"
+    max_pdu_length "negotiated"
+    transfer_syntax "per_presentation_context"
+  }
+}
+
+map C_STORE {
+  wire "C-STORE"
+  target "document.submit"
+  args ""
+}
+
+map C_FIND {
+  wire "C-FIND"
+  target "query.search"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_pdu {
+  type "bytes"
+  default 16384
+}
+
+message pdu {
+  field type { wire "u8" }
+  field length { wire "u32be" }
+  field items { wire "bytes" constraint "[length]" }
+}
+
+message dimse {
+  field command { wire "u16le" }
+  field dataset { wire "bytes" }
+}
+
+message associate_request {
+  field called_ae { wire "string" }
+  field calling_ae { wire "string" }
+  field presentation_contexts { wire "bytes" repeated true }
+  field max_pdu { wire "u32be" }
+}
+
+message associate_accept {
+  field accepted_contexts { wire "bytes" repeated true }
+  field max_pdu { wire "u32be" }
+  field implementation_uid { wire "string" }
+}
+
+message c_echo {
+  field message_id { wire "u16le" }
+  field status { wire "u16le" }
+}
+
+message abort {
+  field source { wire "u8" constraint "in 0..2" }
+  field reason { wire "u8" }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating"]
+  transitions [
+    { from "initial" event "C_STORE" to "active" args "" action "" },
+    { from "active" event "C_STORE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "ASSOCIATE_REQUEST" to "negotiating" args "" action "" },
+    { from "negotiating" event "ASSOCIATE_ACCEPT" to "active" args "" action "" },
+    { from "active" event "C_ECHO" to "active" args "" action "" },
+    { from "active" event "RELEASE" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "association_rejected" wire "a_associate_rj" },
+    { name "no_presentation_context" wire "no_acceptable_presentation_context" },
+    { name "dimse_failure" wire "dimse_status_failure" },
+  ]
+}

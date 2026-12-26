@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol ntp {
+  version "4"
+  tier "A"
+  oracle "chrony, ntpd"
+  bearer "udp"
+  security "none | nts"
+  framing "fixed 48byte timestamps"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    stratum "declared"
+    poll_interval "64_to_1024_seconds"
+    nts_ke "tls_1_3"
+  }
+}
+
+map packet {
+  wire "packet"
+  target "control.time_sync"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option min_poll_seconds {
+  type "seconds"
+  default 64
+}
+
+message packet {
+  field leap { wire "bits" constraint "(2)" }
+  field version { wire "bits" constraint "(3)" }
+  field mode { wire "bits" constraint "(3)" }
+  field stratum { wire "u8" }
+  field timestamps { wire "u64be" repeated true }
+}
+
+message kiss {
+  field code { wire "string" }
+}
+
+message client_request {
+  field li_vn_mode { wire "u8" }
+  field poll { wire "i8" }
+  field precision { wire "i8" }
+  field transmit_timestamp { wire "u64be" }
+}
+
+message server_response {
+  field stratum { wire "u8" constraint "in 0..15" }
+  field reference_id { wire "bytes" constraint "[4]" }
+  field reference_timestamp { wire "u64be" }
+  field originate_timestamp { wire "u64be" }
+  field receive_timestamp { wire "u64be" }
+  field transmit_timestamp { wire "u64be" }
+}
+
+message extension_field {
+  field field_type { wire "u16be" }
+  field length { wire "u16be" }
+  field value { wire "bytes" }
+}
+
+message control_message {
+  field response { wire "bool" }
+  field opcode { wire "u8" }
+  field sequence { wire "u16be" }
+  field status { wire "u16be" }
+  field data { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_reply", "backing_off"]
+  transitions [
+    { from "initial" event "PACKET" to "active" args "" action "" },
+    { from "active" event "PACKET" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "CLIENT_REQUEST" to "awaiting_reply" args "" action "" },
+    { from "awaiting_reply" event "SERVER_RESPONSE" to "active" args "" action "" },
+    { from "awaiting_reply" event "KISS_RATE" to "backing_off" args "" action "" },
+    { from "backing_off" event "POLL_TIMER" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "kiss_rate" wire "rate_kiss_o_death" },
+    { name "kiss_deny" wire "deny_kiss_o_death" },
+    { name "stratum_unsynchronized" wire "stratum_16_unsynchronized" },
+  ]
+}

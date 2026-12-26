@@ -1,0 +1,106 @@
+bcl { edition 2 strict true }
+
+protocol nmea {
+  version "0183"
+  tier "A"
+  oracle "gpsd"
+  bearer "serial | tcp | udp"
+  security "none"
+  framing "lines checksum_xor"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    max_sentence 82
+    talker_ids "gn_gp_gl_ga_gb"
+    checksum_xor "required"
+  }
+}
+
+map GGA_RMC {
+  wire "GGA/RMC"
+  target "device.telemetry"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option update_rate_hz {
+  type "count"
+  default 1
+}
+
+message sentence {
+  field talker { wire "string" }
+  field type { wire "token" }
+  field fields { wire "string" repeated true }
+  field checksum { wire "string" }
+}
+
+message position {
+  field lat { wire "f64" }
+  field lon { wire "f64" }
+  field fix_quality { wire "u8" }
+}
+
+message gga {
+  field utc_time { wire "string" }
+  field lat { wire "f64" }
+  field lat_hemisphere { wire "token" constraint "in {n, s}" }
+  field lon { wire "f64" }
+  field lon_hemisphere { wire "token" constraint "in {e, w}" }
+  field fix_quality { wire "u8" constraint "in 0..8" }
+  field satellites { wire "u8" }
+  field hdop { wire "f64" }
+  field altitude_m { wire "f64" }
+}
+
+message rmc {
+  field utc_time { wire "string" }
+  field status { wire "token" constraint "in {a, v}" }
+  field lat { wire "f64" }
+  field lon { wire "f64" }
+  field speed_knots { wire "f64" }
+  field course_deg { wire "f64" }
+  field date { wire "string" }
+}
+
+message gsv {
+  field total_messages { wire "u8" }
+  field message_number { wire "u8" }
+  field satellites_in_view { wire "u8" }
+  field satellite_info { wire "string" repeated true }
+}
+
+message vtg {
+  field course_true { wire "f64" }
+  field course_magnetic { wire "f64" }
+  field speed_knots { wire "f64" }
+  field speed_kmh { wire "f64" }
+}
+
+session main {
+  states ["initial", "active", "closed", "searching"]
+  transitions [
+    { from "initial" event "GGA_RMC" to "active" args "" action "" },
+    { from "active" event "GGA_RMC" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "GGA" to "active" args "" action "" },
+    { from "active" event "RMC" to "active" args "" action "" },
+    { from "active" event "NO_FIX" to "searching" args "" action "" },
+    { from "searching" event "FIX_ACQUIRED" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "checksum_mismatch" wire "checksum_mismatch" },
+    { name "void_fix" wire "rmc_status_v_void" },
+    { name "sentence_too_long" wire "exceeds_82_chars" },
+  ]
+}

@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol websocket {
+  version "13"
+  tier "B"
+  oracle "browsers, websocat"
+  bearer "http1_upgrade | http2_connect"
+  security "none | tls"
+  framing "frames masked"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    client_masking "required"
+    permessage_deflate "extension_negotiated"
+    utf8_validation "required_text_frames"
+  }
+}
+
+map TEXT_BINARY {
+  wire "TEXT|BINARY"
+  target "stream.message"
+  args ""
+}
+
+map PING {
+  wire "PING"
+  target "stream.ping"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_frame_payload {
+  type "bytes"
+  default 1048576
+}
+
+message frame {
+  field fin { wire "bool" }
+  field opcode { wire "bits" constraint "(4)" }
+  field masked { wire "bool" }
+  field length { wire "varint" }
+  field payload { wire "bytes" constraint "[length]" }
+}
+
+message close {
+  field code { wire "u16be" }
+  field reason { wire "string" }
+}
+
+message ping {
+  field payload { wire "bytes" }
+}
+
+message pong {
+  field payload { wire "bytes" }
+}
+
+message text_message {
+  field utf8 { wire "string" }
+  field fragmented { wire "bool" }
+}
+
+message continuation {
+  field data { wire "bytes" }
+  field fin { wire "bool" }
+}
+
+message binary_message {
+  field data { wire "bytes" }
+  field fragmented { wire "bool" }
+  field compressed { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed", "handshaking", "closing"]
+  transitions [
+    { from "initial" event "TEXT_BINARY" to "active" args "" action "" },
+    { from "active" event "TEXT_BINARY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "UPGRADE_REQUEST" to "handshaking" args "" action "" },
+    { from "handshaking" event "SWITCHING_PROTOCOLS_101" to "active" args "" action "" },
+    { from "active" event "PING" to "active" args "" action "" },
+    { from "active" event "CLOSE_FRAME" to "closing" args "" action "" },
+    { from "closing" event "CLOSE_ECHO" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "protocol_error_ws" wire "close_1002_protocol_error" },
+    { name "unsupported_data" wire "close_1003_unsupported_data" },
+    { name "message_too_big" wire "close_1009_message_too_big" },
+  ]
+}

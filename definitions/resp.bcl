@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol resp {
+  version "3"
+  tier "A"
+  oracle "redis-cli"
+  bearer "tcp | tls"
+  security "auth_command"
+  framing "inline_or_bulk"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_bulk "512mb"
+    inline_commands "supported"
+    max_array_length 1048576
+  }
+}
+
+map command {
+  wire "command"
+  target "kv.command"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_bulk_length {
+  type "bytes"
+  default 536870912
+}
+
+message command {
+  field name { wire "token" }
+  field args { wire "bytes" repeated true }
+}
+
+message reply {
+  field kind { wire "token" }
+  field value { wire "bytes" }
+}
+
+message simple_string {
+  field value { wire "string" }
+}
+
+message error_reply {
+  field code { wire "token" }
+  field message { wire "string" }
+}
+
+message array_reply {
+  field length { wire "i64" }
+  field elements { wire "bytes" repeated true }
+}
+
+message push_message {
+  field kind { wire "token" }
+  field elements { wire "bytes" repeated true }
+}
+
+message map_reply {
+  field length { wire "i64" }
+  field pairs { wire "bytes" repeated true }
+}
+
+message double_reply {
+  field value { wire "f64" }
+}
+
+message boolean_reply {
+  field value { wire "bool" }
+}
+
+message null_reply {
+  field marker { wire "token" constraint "in {underscore}" }
+}
+
+session main {
+  states ["initial", "active", "closed", "subscribed"]
+  transitions [
+    { from "initial" event "COMMAND" to "active" args "" action "" },
+    { from "active" event "COMMAND" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HELLO_3" to "active" args "" action "" },
+    { from "active" event "SUBSCRIBE" to "subscribed" args "" action "" },
+    { from "subscribed" event "PUSH" to "subscribed" args "" action "" },
+    { from "subscribed" event "UNSUBSCRIBE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "wrong_type" wire "wrongtype_operation_against_wrong_kind_of_value" },
+    { name "noauth" wire "noauth_authentication_required" },
+    { name "cluster_moved" wire "moved_slot_redirect" },
+  ]
+}

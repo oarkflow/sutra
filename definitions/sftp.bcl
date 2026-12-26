@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol sftp {
+  version "3"
+  tier "C"
+  oracle "OpenSSH sftp"
+  bearer "ssh subsystem"
+  security "ssh"
+  framing "length_prefixed typed"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    posix_rename "extension"
+    extension_negotiation "init_declared"
+    max_read_length "implementation_declared"
+  }
+}
+
+map OPEN_READ_WRITE {
+  wire "OPEN/READ/WRITE"
+  target "file.handle_io"
+  args ""
+}
+
+map RENAME {
+  wire "RENAME"
+  target "file.rename"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_packet {
+  type "bytes"
+  default 32768
+}
+
+message packet {
+  field length { wire "u32be" }
+  field type { wire "u8" }
+  field request_id { wire "u32be" }
+  field body { wire "bytes" }
+}
+
+message open {
+  field path { wire "string" }
+  field flags { wire "u32be" }
+  field attrs { wire "bytes" }
+}
+
+message init {
+  field version { wire "u32be" }
+  field extensions { wire "string" repeated true }
+}
+
+message read {
+  field handle { wire "bytes" }
+  field offset { wire "u64be" }
+  field length { wire "u32be" }
+}
+
+message write {
+  field handle { wire "bytes" }
+  field offset { wire "u64be" }
+  field data { wire "bytes" }
+}
+
+message status {
+  field code { wire "u32be" }
+  field message { wire "string" }
+  field language { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "handle_open"]
+  transitions [
+    { from "initial" event "OPEN_READ_WRITE" to "active" args "" action "" },
+    { from "active" event "OPEN_READ_WRITE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "INIT" to "active" args "" action "" },
+    { from "active" event "OPEN" to "handle_open" args "" action "" },
+    { from "handle_open" event "READ" to "handle_open" args "" action "" },
+    { from "handle_open" event "CLOSE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "permission_denied_sftp" wire "ssh_fx_permission_denied" },
+    { name "failure" wire "ssh_fx_failure" },
+    { name "eof" wire "ssh_fx_eof" },
+  ]
+}

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package sutra;
+
+// Echo service served by compliance.StartExtra for grpcurl oracle
+// checks (reflection list-services only carries names, so invocation
+// needs this descriptor).
+service Echo {
+  rpc Ping(PingRequest) returns (PingReply);
+}
+
+message PingRequest {
+  string name = 1;
+}
+
+message PingReply {
+  string message = 1;
+}

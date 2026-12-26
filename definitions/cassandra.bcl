@@ -1,0 +1,102 @@
+bcl { edition 2 strict true }
+
+protocol cassandra {
+  version "5"
+  tier "B"
+  oracle "cqlsh, drivers"
+  bearer "tcp | tls"
+  security "sasl"
+  framing "fixed_header streams"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    consistency "per_request"
+    max_page_size "configurable"
+    protocol_version "negotiated"
+  }
+}
+
+map QUERY {
+  wire "QUERY"
+  target "query.execute"
+  args ""
+}
+
+map PREPARE_EXECUTE {
+  wire "PREPARE/EXECUTE"
+  target "query.prepare"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option page_size {
+  type "count"
+  default 5000
+}
+
+message frame {
+  field version { wire "u8" }
+  field flags { wire "u8" }
+  field stream { wire "i16be" }
+  field opcode { wire "u8" }
+  field length { wire "u32be" }
+  field body { wire "bytes" constraint "[length]" }
+}
+
+message query {
+  field cql { wire "string" }
+  field consistency { wire "u16be" }
+  field values { wire "bytes" repeated true }
+}
+
+message startup {
+  field cql_version { wire "string" }
+  field compression { wire "string" optional true }
+}
+
+message prepare {
+  field cql { wire "string" }
+  field keyspace { wire "string" optional true }
+}
+
+message execute {
+  field statement_id { wire "bytes" }
+  field consistency { wire "u16be" }
+  field values { wire "bytes" repeated true }
+  field paging_state { wire "bytes" optional true }
+}
+
+message result {
+  field kind { wire "u32be" constraint "in 1..5" }
+  field columns { wire "string" repeated true }
+  field rows { wire "bytes" repeated true }
+  field paging_state { wire "bytes" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "authenticating"]
+  transitions [
+    { from "initial" event "QUERY" to "active" args "" action "" },
+    { from "active" event "QUERY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "STARTUP" to "authenticating" args "" action "" },
+    { from "authenticating" event "AUTH_SUCCESS" to "active" args "" action "" },
+    { from "active" event "PREPARE" to "active" args "" action "" },
+    { from "active" event "REGISTER_EVENTS" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "unavailable" wire "0x1000_unavailable" },
+    { name "write_timeout" wire "0x1100_write_timeout" },
+    { name "syntax_error" wire "0x2000_syntax_error" },
+  ]
+}

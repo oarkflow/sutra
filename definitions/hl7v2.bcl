@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol hl7v2 {
+  version "2.5.1"
+  tier "A"
+  oracle "Mirth Connect"
+  bearer "tcp mllp"
+  security "none | tls"
+  framing "segments pipe_fields"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    ack "msa_segment"
+    mllp_framing "vt_fs_cr"
+    character_set "msh_18_declared"
+  }
+}
+
+map ADT_ORM_ORU {
+  wire "ADT/ORM/ORU"
+  target "document.submit"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option ack_timeout {
+  type "seconds"
+  default 30
+}
+
+message message {
+  field msh { wire "string" }
+  field segments { wire "string" repeated true }
+}
+
+message ack {
+  field code { wire "token" }
+  field control_id { wire "string" }
+  field reason { wire "string" optional true }
+}
+
+message msh_segment {
+  field sending_app { wire "string" }
+  field sending_facility { wire "string" }
+  field receiving_app { wire "string" }
+  field datetime { wire "timestamp" }
+  field message_type { wire "string" }
+  field control_id { wire "string" }
+  field version { wire "string" }
+}
+
+message pid_segment {
+  field patient_id { wire "string" }
+  field name { wire "string" }
+  field dob { wire "string" }
+  field sex { wire "token" constraint "in {f, m, o, u}" }
+}
+
+message obr_segment {
+  field placer_order { wire "string" }
+  field filler_order { wire "string" }
+  field universal_service { wire "string" }
+  field observation_datetime { wire "timestamp" }
+}
+
+message obx_segment {
+  field value_type { wire "token" }
+  field observation_id { wire "string" }
+  field value { wire "string" }
+  field units { wire "string" optional true }
+  field abnormal_flags { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "ADT_ORM_ORU" to "active" args "" action "" },
+    { from "active" event "ADT_ORM_ORU" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "ACK_AA" to "active" args "" action "" },
+    { from "active" event "ACK_AE" to "active" args "" action "" },
+    { from "any" event "MLLP_TIMEOUT" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "application_error" wire "msa_ae_application_error" },
+    { name "application_reject" wire "msa_ar_application_reject" },
+    { name "unsupported_message_type" wire "err_200_unsupported_message_type" },
+  ]
+}

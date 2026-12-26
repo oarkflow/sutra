@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol mongodb {
+  version "OP_MSG"
+  tier "B"
+  oracle "mongosh"
+  bearer "tcp | tls"
+  security "scram"
+  framing "length_prefixed bson"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_message "48mb"
+    max_bson_document "16mb"
+    retryable_writes "session_gated"
+  }
+}
+
+map OP_MSG {
+  wire "OP_MSG"
+  target "query.command"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option server_selection_timeout_ms {
+  type "count"
+  default 30000
+}
+
+message op_msg {
+  field length { wire "i32le" }
+  field request_id { wire "i32le" }
+  field response_to { wire "i32le" }
+  field opcode { wire "i32le" }
+  field sections { wire "bytes" }
+}
+
+message command {
+  field database { wire "string" }
+  field name { wire "string" }
+  field document { wire "bytes" }
+}
+
+message hello {
+  field is_writable_primary { wire "bool" }
+  field max_bson_object_size { wire "i32le" }
+  field max_message_size_bytes { wire "i32le" }
+  field logical_session_timeout_minutes { wire "i32le" optional true }
+  field set_name { wire "string" optional true }
+}
+
+message cursor_batch {
+  field cursor_id { wire "i64le" }
+  field namespace { wire "string" }
+  field batch { wire "bytes" repeated true }
+}
+
+message get_more {
+  field cursor_id { wire "i64le" }
+  field collection { wire "string" }
+  field batch_size { wire "i32le" optional true }
+}
+
+message auth_scram {
+  field mechanism { wire "token" constraint "in {scram_sha_1, scram_sha_256}" }
+  field payload { wire "bytes" }
+  field conversation_id { wire "i32le" }
+}
+
+session main {
+  states ["initial", "active", "closed", "authenticating"]
+  transitions [
+    { from "initial" event "OP_MSG" to "active" args "" action "" },
+    { from "active" event "OP_MSG" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HELLO" to "active" args "" action "" },
+    { from "active" event "SASL_START" to "authenticating" args "" action "" },
+    { from "authenticating" event "SASL_CONTINUE" to "active" args "" action "" },
+    { from "active" event "GET_MORE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "duplicate_key" wire "11000_duplicate_key" },
+    { name "unauthorized_mongo" wire "13_unauthorized" },
+    { name "write_concern_failed" wire "64_write_concern_failed" },
+  ]
+}

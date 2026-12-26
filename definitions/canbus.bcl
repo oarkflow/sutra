@@ -1,0 +1,94 @@
+bcl { edition 2 strict true }
+
+protocol canbus {
+  version "2.0/FD"
+  tier "B"
+  oracle "SocketCAN tools"
+  bearer "can interface"
+  security "none"
+  framing "fixed id dlc data"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    arbitration "hardware"
+    fd_data_rate "negotiated"
+    classic_max_payload 8
+  }
+}
+
+map frame {
+  wire "frame"
+  target "device.message"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option bitrate {
+  type "bps"
+  default 500000
+}
+
+message frame {
+  field id { wire "u32" }
+  field extended { wire "bool" }
+  field dlc { wire "u8" constraint "in 0..64" }
+  field data { wire "bytes" constraint "[dlc]" }
+}
+
+message error_frame {
+  field id { wire "u32" }
+  field flags { wire "u8" }
+}
+
+message remote_frame {
+  field id { wire "u32" }
+  field extended { wire "bool" }
+  field dlc { wire "u8" constraint "in 0..8" }
+}
+
+message fd_frame {
+  field id { wire "u32" }
+  field bit_rate_switch { wire "bool" }
+  field error_state_indicator { wire "bool" }
+  field dlc { wire "u8" constraint "in 0..64" }
+  field data { wire "bytes" constraint "[dlc]" }
+}
+
+message overload_frame {
+  field intermission_bits { wire "u8" }
+  field flags { wire "u8" }
+}
+
+message bus_state {
+  field state { wire "token" constraint "in {error_active, error_passive, bus_off}" }
+  field transmit_error_counter { wire "u8" }
+  field receive_error_counter { wire "u8" }
+}
+
+session main {
+  states ["initial", "active", "closed", "error_passive", "bus_off"]
+  transitions [
+    { from "initial" event "FRAME" to "active" args "" action "" },
+    { from "active" event "FRAME" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "ERROR_FRAME" to "error_passive" args "" action "" },
+    { from "error_passive" event "BUS_OFF" to "bus_off" args "" action "" },
+    { from "bus_off" event "RECOVERY_SEQUENCE" to "active" args "" action "" },
+    { from "active" event "REMOTE_FRAME" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "crc_error" wire "can_crc_error" },
+    { name "bit_stuffing_error" wire "can_stuff_error" },
+    { name "ack_error" wire "can_ack_error" },
+  ]
+}

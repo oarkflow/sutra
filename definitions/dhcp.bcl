@@ -1,0 +1,98 @@
+bcl { edition 2 strict true }
+
+protocol dhcp {
+  version "2131"
+  tier "A"
+  oracle "dhclient, dnsmasq"
+  bearer "udp_broadcast"
+  security "none"
+  framing "fixed_struct tlv_options"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    lease "renewal_timer"
+    broadcast_flag "honored"
+    option_overload "supported"
+  }
+}
+
+map DISCOVER_REQUEST {
+  wire "DISCOVER/REQUEST"
+  target "control.lease_address"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option retransmit_backoff {
+  type "seconds"
+  default 4
+}
+
+message packet {
+  field op { wire "u8" }
+  field xid { wire "u32be" }
+  field ciaddr { wire "u32be" }
+  field yiaddr { wire "u32be" }
+  field chaddr { wire "bytes" constraint "[16]" }
+  field options { wire "bytes" }
+}
+
+message lease {
+  field address { wire "string" }
+  field lease_seconds { wire "u32be" }
+}
+
+message discover {
+  field xid { wire "u32be" }
+  field chaddr { wire "bytes" constraint "[16]" }
+  field requested_ip { wire "u32be" optional true }
+  field hostname { wire "string" optional true }
+}
+
+message offer {
+  field yiaddr { wire "u32be" }
+  field siaddr { wire "u32be" }
+  field lease_seconds { wire "u32be" }
+  field subnet_mask { wire "u32be" }
+}
+
+message dhcp_request {
+  field xid { wire "u32be" }
+  field requested_ip { wire "u32be" }
+  field server_id { wire "u32be" }
+}
+
+message ack {
+  field yiaddr { wire "u32be" }
+  field lease_seconds { wire "u32be" }
+  field routers { wire "u32be" repeated true }
+  field dns_servers { wire "u32be" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "selecting", "requesting", "bound"]
+  transitions [
+    { from "initial" event "DISCOVER_REQUEST" to "active" args "" action "" },
+    { from "active" event "DISCOVER_REQUEST" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "DISCOVER" to "selecting" args "" action "" },
+    { from "selecting" event "OFFER" to "requesting" args "" action "" },
+    { from "requesting" event "ACK" to "bound" args "" action "" },
+    { from "bound" event "RENEW_T1" to "bound" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "nak" wire "dhcpnak" },
+    { name "lease_expired" wire "lease_expired" },
+    { name "address_in_use" wire "decline_address_in_use" },
+  ]
+}

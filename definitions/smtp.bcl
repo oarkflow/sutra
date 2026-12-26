@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol smtp {
+  version "5321"
+  tier "B"
+  oracle "swaks, Postfix"
+  bearer "tcp | tls(starttls)"
+  security "auth | starttls"
+  framing "lines reply_codes"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_line 1000
+    eight_bit_mime "ehlo_declared"
+    pipelining "ehlo_declared"
+  }
+}
+
+map DATA {
+  wire "DATA"
+  target "document.submit"
+  args ""
+}
+
+map EHLO {
+  wire "EHLO"
+  target "control.capabilities"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_message_size {
+  type "bytes"
+  default 26214400
+}
+
+message command {
+  field verb { wire "token" }
+  field arg { wire "string" optional true }
+}
+
+message reply {
+  field code { wire "u16" constraint "in 200..599" }
+  field enhanced { wire "string" optional true }
+  field text { wire "string" }
+}
+
+message data {
+  field message { wire "bytes" }
+}
+
+message ehlo {
+  field domain { wire "string" }
+  field extensions { wire "string" repeated true }
+}
+
+message mail_from {
+  field reverse_path { wire "string" }
+  field size { wire "u64" optional true }
+  field body_type { wire "token" optional true }
+  field smtputf8 { wire "bool" }
+}
+
+message rcpt_to {
+  field forward_path { wire "string" }
+  field notify { wire "string" optional true }
+}
+
+message auth {
+  field mechanism { wire "token" constraint "in {plain, login, cram_md5, xoauth2}" }
+  field initial_response { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "greeted", "mail_transaction", "data_mode"]
+  transitions [
+    { from "initial" event "DATA" to "active" args "" action "" },
+    { from "active" event "DATA" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "EHLO" to "greeted" args "" action "" },
+    { from "greeted" event "MAIL_FROM" to "mail_transaction" args "" action "" },
+    { from "mail_transaction" event "RCPT_TO" to "mail_transaction" args "" action "" },
+    { from "mail_transaction" event "DATA" to "data_mode" args "" action "" },
+    { from "data_mode" event "END_OF_DATA" to "greeted" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "mailbox_unavailable" wire "550_mailbox_unavailable" },
+    { name "message_too_large_smtp" wire "552_message_size_exceeds_limit" },
+    { name "auth_required" wire "530_authentication_required" },
+  ]
+}

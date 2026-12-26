@@ -1,0 +1,96 @@
+bcl { edition 2 strict true }
+
+protocol http2 {
+  version "2"
+  tier "C"
+  oracle "curl --http2, browsers"
+  bearer "tls(alpn h2) | tcp(h2c)"
+  security "tls"
+  framing "frames + streams, hpack native"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_frame "16mb"
+    flow_control "credits"
+    max_concurrent_streams "settings_declared"
+    header_table_size "settings_declared"
+  }
+}
+
+map HEADERS_DATA_stream {
+  wire "HEADERS+DATA(stream)"
+  target "rpc.call"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option initial_window_size {
+  type "bytes"
+  default 65535
+}
+
+message frame {
+  field length { wire "u24be" }
+  field type { wire "u8" }
+  field flags { wire "u8" }
+  field stream_id { wire "u31be" }
+  field payload { wire "bytes" constraint "[length]" }
+}
+
+message settings {
+  field entries { wire "bytes" repeated true }
+}
+
+message headers_frame {
+  field stream_id { wire "u31be" }
+  field end_stream { wire "bool" }
+  field end_headers { wire "bool" }
+  field header_block { wire "bytes" }
+}
+
+message data_frame {
+  field stream_id { wire "u31be" }
+  field end_stream { wire "bool" }
+  field padding { wire "u8" optional true }
+  field data { wire "bytes" }
+}
+
+message rst_stream {
+  field stream_id { wire "u31be" }
+  field error_code { wire "u32be" }
+}
+
+message goaway {
+  field last_stream_id { wire "u31be" }
+  field error_code { wire "u32be" }
+  field debug_data { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "stream_open", "draining"]
+  transitions [
+    { from "initial" event "HEADERS_DATA_STREAM" to "active" args "" action "" },
+    { from "active" event "HEADERS_DATA_STREAM" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CLIENT_PREFACE" to "active" args "" action "" },
+    { from "active" event "HEADERS" to "stream_open" args "" action "" },
+    { from "stream_open" event "DATA" to "stream_open" args "" action "" },
+    { from "stream_open" event "RST_STREAM" to "active" args "" action "" },
+    { from "active" event "GOAWAY" to "draining" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "h2_protocol_error" wire "0x1_protocol_error" },
+    { name "flow_control_error" wire "0x3_flow_control_error" },
+    { name "enhance_your_calm" wire "0x0b_enhance_your_calm" },
+  ]
+}

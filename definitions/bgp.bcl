@@ -1,0 +1,100 @@
+bcl { edition 2 strict true }
+
+protocol bgp {
+  version "4"
+  tier "B"
+  oracle "GoBGP, FRR"
+  bearer "tcp(179)"
+  security "tcp_md5 | tcp_ao optional"
+  framing "fixed marker length type"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    hold_timer "negotiated"
+    min_hold_time "3_seconds_or_zero"
+    max_message_size "4096_or_65535_extended"
+  }
+}
+
+map UPDATE {
+  wire "UPDATE"
+  target "routing.announce"
+  args ""
+}
+
+map KEEPALIVE {
+  wire "KEEPALIVE"
+  target "control.keepalive"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option hold_time {
+  type "seconds"
+  default 180
+}
+
+message open {
+  field version { wire "u8" }
+  field my_as { wire "u16be" }
+  field hold_time { wire "u16be" }
+  field router_id { wire "u32be" }
+}
+
+message update {
+  field withdrawn { wire "string" repeated true }
+  field attributes { wire "bytes" }
+  field prefixes { wire "string" repeated true }
+}
+
+message keepalive {
+  field marker { wire "bytes" constraint "[16]" }
+  field length { wire "u16be" constraint "== 19" }
+  field type { wire "u8" constraint "== 4" }
+}
+
+message notification {
+  field error_code { wire "u8" constraint "in 1..6" }
+  field error_subcode { wire "u8" }
+  field data { wire "bytes" }
+}
+
+message route_refresh {
+  field afi { wire "u16be" }
+  field subtype { wire "u8" constraint "in 0..2" }
+  field safi { wire "u8" }
+}
+
+message capability {
+  field code { wire "u8" }
+  field length { wire "u8" }
+  field value { wire "bytes" constraint "[length]" }
+}
+
+session main {
+  states ["initial", "active", "closed", "open_sent", "established"]
+  transitions [
+    { from "initial" event "UPDATE" to "active" args "" action "" },
+    { from "active" event "UPDATE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "OPEN" to "open_sent" args "" action "" },
+    { from "open_sent" event "KEEPALIVE" to "established" args "" action "" },
+    { from "established" event "NOTIFICATION" to "closed" args "" action "" },
+    { from "established" event "UPDATE" to "established" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "hold_timer_expired" wire "notification_4_0" },
+    { name "bad_peer_as" wire "notification_2_2" },
+    { name "unsupported_capability" wire "notification_2_7" },
+  ]
+}

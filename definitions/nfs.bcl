@@ -1,0 +1,104 @@
+bcl { edition 2 strict true }
+
+protocol nfs {
+  version "4.1"
+  tier "B"
+  oracle "Linux kernel client"
+  bearer "tcp"
+  security "auth_sys | rpcsec_gss"
+  framing "xdr compound_ops"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    lease "renewal_timer"
+    exactly_once_slots "session_table"
+    lease_time "server_declared"
+  }
+}
+
+map OPEN_READ_WRITE {
+  wire "OPEN/READ/WRITE"
+  target "file.handle_io"
+  args ""
+}
+
+map DELEGATION {
+  wire "DELEGATION"
+  target "file.watch"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option lease_seconds {
+  type "seconds"
+  default 90
+}
+
+message compound {
+  field tag { wire "string" }
+  field operations { wire "bytes" repeated true }
+}
+
+message read {
+  field handle { wire "bytes" }
+  field offset { wire "u64be" }
+  field count { wire "u32be" }
+}
+
+message open {
+  field claim_type { wire "u32be" }
+  field share_access { wire "u32be" }
+  field owner { wire "string" }
+  field name { wire "string" }
+  field stateid { wire "bytes" }
+}
+
+message write {
+  field handle { wire "bytes" }
+  field stateid { wire "bytes" }
+  field offset { wire "u64be" }
+  field stable { wire "token" constraint "in {unstable, data_sync, file_sync}" }
+  field data { wire "bytes" }
+}
+
+message getattr {
+  field handle { wire "bytes" }
+  field attr_request { wire "bytes" }
+  field attrs { wire "bytes" }
+}
+
+message lock {
+  field handle { wire "bytes" }
+  field lock_type { wire "token" constraint "in {read, write}" }
+  field offset { wire "u64be" }
+  field length { wire "u64be" }
+  field owner { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "session_established"]
+  transitions [
+    { from "initial" event "OPEN_READ_WRITE" to "active" args "" action "" },
+    { from "active" event "OPEN_READ_WRITE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "EXCHANGE_ID" to "active" args "" action "" },
+    { from "active" event "CREATE_SESSION" to "session_established" args "" action "" },
+    { from "session_established" event "OPEN" to "active" args "" action "" },
+    { from "active" event "RENEW" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "stale_file_handle" wire "nfs4err_stale" },
+    { name "grace_period" wire "nfs4err_grace" },
+    { name "delegation_revoked" wire "nfs4err_deleg_revoked" },
+  ]
+}

@@ -1,0 +1,91 @@
+bcl { edition 2 strict true }
+
+protocol ble_gatt {
+  version "5.x"
+  tier "B"
+  oracle "BlueZ tools"
+  bearer "bluetooth_le"
+  security "pairing bonding"
+  framing "att opcode handle value"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    mtu "negotiated"
+    att_mtu_minimum 23
+    max_attribute_value 512
+  }
+}
+
+map read_write_notify {
+  wire "read/write/notify"
+  target "device.characteristic_io"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option preferred_mtu {
+  type "bytes"
+  default 247
+}
+
+message att_pdu {
+  field opcode { wire "u8" }
+  field handle { wire "u16le" }
+  field value { wire "bytes" }
+}
+
+message notification {
+  field handle { wire "u16le" }
+  field value { wire "bytes" }
+}
+
+message exchange_mtu {
+  field client_mtu { wire "u16le" constraint "in 23..517" }
+  field server_mtu { wire "u16le" optional true }
+}
+
+message read_by_type {
+  field start_handle { wire "u16le" }
+  field end_handle { wire "u16le" }
+  field uuid { wire "bytes" }
+  field attribute_data { wire "bytes" repeated true }
+}
+
+message write_request {
+  field handle { wire "u16le" }
+  field value { wire "bytes" }
+}
+
+message error_response {
+  field request_opcode { wire "u8" }
+  field handle { wire "u16le" }
+  field error_code { wire "u8" }
+}
+
+session main {
+  states ["initial", "active", "closed", "confirming"]
+  transitions [
+    { from "initial" event "READ_WRITE_NOTIFY" to "active" args "" action "" },
+    { from "active" event "READ_WRITE_NOTIFY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "EXCHANGE_MTU" to "active" args "" action "" },
+    { from "active" event "WRITE_REQUEST" to "active" args "" action "" },
+    { from "active" event "INDICATION" to "confirming" args "" action "" },
+    { from "confirming" event "CONFIRMATION" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_handle" wire "att_0x01_invalid_handle" },
+    { name "read_not_permitted" wire "att_0x02_read_not_permitted" },
+    { name "insufficient_encryption" wire "att_0x0f_insufficient_encryption" },
+  ]
+}

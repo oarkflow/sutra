@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol sip {
+  version "3261"
+  tier "B"
+  oracle "baresip, Asterisk"
+  bearer "udp | tcp | tls | websocket"
+  security "digest | tls"
+  framing "header_body sdp"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    transaction_timers "declared"
+    timer_t1 "500ms_default"
+    forking "proxy_declared"
+  }
+}
+
+map INVITE {
+  wire "INVITE"
+  target "media.session_offer"
+  args ""
+}
+
+map BYE {
+  wire "BYE"
+  target "media.session_end"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option timer_t1_ms {
+  type "count"
+  default 500
+}
+
+message request {
+  field method { wire "token" }
+  field uri { wire "string" }
+  field headers { wire "string" repeated true }
+  field sdp { wire "bytes" optional true }
+}
+
+message response {
+  field status { wire "u16" constraint "in 100..699" }
+  field headers { wire "string" repeated true }
+}
+
+message invite {
+  field request_uri { wire "string" }
+  field call_id { wire "string" }
+  field cseq { wire "u32" }
+  field contact { wire "string" }
+  field sdp { wire "bytes" optional true }
+}
+
+message ack {
+  field request_uri { wire "string" }
+  field call_id { wire "string" }
+  field cseq { wire "u32" }
+}
+
+message bye {
+  field call_id { wire "string" }
+  field cseq { wire "u32" }
+  field reason { wire "string" optional true }
+}
+
+message register {
+  field registrar { wire "string" }
+  field contact { wire "string" }
+  field expires { wire "u32" }
+  field call_id { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "calling", "ringing", "established"]
+  transitions [
+    { from "initial" event "INVITE" to "active" args "" action "" },
+    { from "active" event "INVITE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "INVITE" to "calling" args "" action "" },
+    { from "calling" event "RINGING_180" to "ringing" args "" action "" },
+    { from "ringing" event "OK_200" to "established" args "" action "" },
+    { from "established" event "BYE" to "closed" args "" action "" },
+    { from "calling" event "CANCEL" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "busy_here" wire "486_busy_here" },
+    { name "request_terminated" wire "487_request_terminated" },
+    { name "not_acceptable_here" wire "488_not_acceptable_here" },
+  ]
+}

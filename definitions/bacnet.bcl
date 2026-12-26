@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol bacnet {
+  version "135"
+  tier "B"
+  oracle "bacnet-stack tools"
+  bearer "udp_broadcast | mstp_serial"
+  security "none | bacnet_sc"
+  framing "tlv apdu tagged"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    segmentation "declared"
+    max_apdu "declared_in_i_am"
+    apdu_timeout "configurable_milliseconds"
+  }
+}
+
+map ReadProperty {
+  wire "ReadProperty"
+  target "device.read"
+  args ""
+}
+
+map Who_Is {
+  wire "Who-Is"
+  target "control.discover"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option apdu_timeout_ms {
+  type "count"
+  default 3000
+}
+
+message apdu {
+  field type { wire "u8" }
+  field service { wire "u8" }
+  field invoke_id { wire "u8" }
+  field tagged_values { wire "bytes" }
+}
+
+message read_property {
+  field object_id { wire "u32be" }
+  field property_id { wire "u32be" }
+}
+
+message who_is {
+  field low_limit { wire "u32be" optional true }
+  field high_limit { wire "u32be" optional true }
+}
+
+message i_am {
+  field device_id { wire "u32be" }
+  field max_apdu { wire "u16be" }
+  field segmentation { wire "token" constraint "in {both, transmit, receive, none}" }
+  field vendor_id { wire "u16be" }
+}
+
+message write_property {
+  field object_id { wire "u32be" }
+  field property_id { wire "u32be" }
+  field priority { wire "u8" constraint "in 1..16" }
+  field value { wire "bytes" }
+}
+
+message cov_notification {
+  field subscriber_process { wire "u32be" }
+  field device_id { wire "u32be" }
+  field object_id { wire "u32be" }
+  field time_remaining { wire "u32be" }
+  field values { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "discovering"]
+  transitions [
+    { from "initial" event "READPROPERTY" to "active" args "" action "" },
+    { from "active" event "READPROPERTY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "WHO_IS" to "discovering" args "" action "" },
+    { from "discovering" event "I_AM" to "active" args "" action "" },
+    { from "active" event "COV_NOTIFICATION" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "unknown_object" wire "error_unknown_object" },
+    { name "write_access_denied" wire "error_write_access_denied" },
+    { name "segmentation_unsupported" wire "abort_segmentation_not_supported" },
+  ]
+}

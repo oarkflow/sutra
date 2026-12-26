@@ -1,0 +1,91 @@
+bcl { edition 2 strict true }
+
+protocol libp2p {
+  version "1"
+  tier "B"
+  oracle "go-libp2p interop"
+  bearer "tcp | quic | websocket"
+  security "noise | tls"
+  framing "multistream_select muxed"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    discovery "mdns|dht"
+    noise_handshake "xx_pattern"
+    relay_limits "declared"
+  }
+}
+
+map stream_protocol_id {
+  wire "stream(protocol_id)"
+  target "stream.bidirectional"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option dial_timeout {
+  type "seconds"
+  default 15
+}
+
+message negotiate {
+  field protocol_id { wire "string" }
+}
+
+message stream {
+  field id { wire "u32" }
+  field data { wire "bytes" }
+}
+
+message identify {
+  field protocol_version { wire "string" }
+  field agent_version { wire "string" }
+  field public_key { wire "bytes" }
+  field listen_addrs { wire "string" repeated true }
+  field protocols { wire "string" repeated true }
+}
+
+message ping {
+  field nonce { wire "bytes" constraint "[32]" }
+  field sent_at { wire "timestamp" }
+}
+
+message kad_query {
+  field key { wire "bytes" }
+  field type { wire "token" constraint "in {find_node, get_value, put_value, get_providers}" }
+}
+
+message gossip_message {
+  field topic { wire "string" }
+  field data { wire "bytes" }
+  field seqno { wire "u64be" optional true }
+  field from { wire "bytes" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating"]
+  transitions [
+    { from "initial" event "STREAM_PROTOCOL_ID" to "active" args "" action "" },
+    { from "active" event "STREAM_PROTOCOL_ID" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "MULTISTREAM_SELECT" to "negotiating" args "" action "" },
+    { from "negotiating" event "PROTOCOL_AGREED" to "active" args "" action "" },
+    { from "negotiating" event "NA" to "negotiating" args "" action "" },
+    { from "active" event "IDENTIFY" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "protocol_not_supported" wire "multistream_na" },
+    { name "peer_id_mismatch" wire "peer_id_mismatch" },
+    { name "stream_reset" wire "stream_reset" },
+  ]
+}

@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol ssh {
+  version "2"
+  tier "C"
+  oracle "OpenSSH"
+  bearer "tcp"
+  security "publickey | password"
+  framing "length_prefixed encrypted channels"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    rekey "volume_or_time"
+    strict_kex "extension_negotiated"
+    rekey_limits "volume_and_time"
+  }
+}
+
+map channel {
+  wire "channel"
+  target "stream.bidirectional"
+  args ""
+}
+
+map subsystem {
+  wire "subsystem"
+  target "stream.subsystem"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option rekey_limit_bytes {
+  type "bytes"
+  default 4294967296
+}
+
+message packet {
+  field length { wire "u32be" }
+  field padding_length { wire "u8" }
+  field payload { wire "bytes" }
+  field mac { wire "bytes" }
+}
+
+message channel_open {
+  field type { wire "string" }
+  field sender { wire "u32be" }
+  field window { wire "u32be" }
+  field max_packet { wire "u32be" }
+}
+
+message kexinit {
+  field cookie { wire "bytes" constraint "[16]" }
+  field kex_algorithms { wire "string" repeated true }
+  field host_key_algorithms { wire "string" repeated true }
+  field encryption_algorithms { wire "string" repeated true }
+  field mac_algorithms { wire "string" repeated true }
+}
+
+message userauth_request {
+  field user { wire "string" }
+  field service { wire "string" }
+  field method { wire "token" constraint "in {publickey, password, keyboard_interactive}" }
+  field signature { wire "bytes" optional true }
+}
+
+message channel_data {
+  field recipient_channel { wire "u32be" }
+  field data { wire "bytes" }
+}
+
+message channel_window_adjust {
+  field recipient_channel { wire "u32be" }
+  field bytes_to_add { wire "u32be" }
+}
+
+session main {
+  states ["initial", "active", "closed", "key_exchange", "authenticating", "channel_open"]
+  transitions [
+    { from "initial" event "CHANNEL" to "active" args "" action "" },
+    { from "active" event "CHANNEL" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "VERSION_EXCHANGE" to "key_exchange" args "" action "" },
+    { from "key_exchange" event "NEWKEYS" to "authenticating" args "" action "" },
+    { from "authenticating" event "USERAUTH_SUCCESS" to "active" args "" action "" },
+    { from "active" event "CHANNEL_OPEN" to "channel_open" args "" action "" },
+    { from "channel_open" event "CHANNEL_EOF" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "disconnect_protocol_error" wire "disconnect_2_protocol_error" },
+    { name "host_key_not_verifiable" wire "disconnect_9_host_key_not_verifiable" },
+    { name "channel_open_failure" wire "open_failed_administratively_prohibited" },
+  ]
+}

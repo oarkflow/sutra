@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol ftp {
+  version "959"
+  tier "B"
+  oracle "curl, lftp"
+  bearer "tcp control + tcp data"
+  security "none | explicit_tls"
+  framing "lines reply_codes"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    resume "REST"
+    utf8_paths "feat_utf8"
+    epsv_ipv6 "supported"
+  }
+}
+
+map RETR {
+  wire "RETR"
+  target "file.read"
+  args ""
+}
+
+map STOR {
+  wire "STOR"
+  target "file.write"
+  args ""
+}
+
+map MLSD {
+  wire "MLSD"
+  target "file.list"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option data_timeout {
+  type "seconds"
+  default 60
+}
+
+message command {
+  field verb { wire "token" }
+  field arg { wire "string" optional true }
+}
+
+message reply {
+  field code { wire "u16" constraint "in 100..599" }
+  field text { wire "string" }
+}
+
+message pasv_reply {
+  field address { wire "string" }
+  field port { wire "u16" constraint "in 1024..65535" }
+  field epsv { wire "bool" }
+}
+
+message auth_tls {
+  field mechanism { wire "token" constraint "in {tls, ssl, gssapi}" }
+  field protection_level { wire "token" constraint "in {clear, safe, confidential, private}" }
+}
+
+message restart_marker {
+  field offset { wire "u64" }
+  field unit { wire "token" constraint "in {bytes}" }
+}
+
+message mlsd_entry {
+  field facts { wire "string" repeated true }
+  field pathname { wire "string" }
+  field modify_time { wire "timestamp" }
+  field size { wire "u64" }
+  field type { wire "token" }
+}
+
+session main {
+  states ["initial", "active", "closed", "authenticating", "data_ready"]
+  transitions [
+    { from "initial" event "RETR" to "active" args "" action "" },
+    { from "active" event "RETR" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "USER" to "authenticating" args "" action "" },
+    { from "authenticating" event "PASS" to "active" args "" action "" },
+    { from "active" event "PASV" to "data_ready" args "" action "" },
+    { from "data_ready" event "RETR" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "not_logged_in" wire "530_not_logged_in" },
+    { name "file_unavailable" wire "550_file_unavailable" },
+    { name "transfer_aborted" wire "426_connection_closed_transfer_aborted" },
+  ]
+}

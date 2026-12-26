@@ -1,0 +1,101 @@
+bcl { edition 2 strict true }
+
+protocol amqp {
+  version "0-9-1"
+  tier "B"
+  oracle "RabbitMQ clients"
+  bearer "tcp | tls"
+  security "sasl"
+  framing "frames channel_multiplexed"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    publisher_confirms "optional"
+    max_frame_size "negotiated_in_tune"
+    heartbeat "negotiated_seconds"
+  }
+}
+
+map basic_publish {
+  wire "basic.publish"
+  target "queue.publish"
+  args ""
+}
+
+map basic_consume {
+  wire "basic.consume"
+  target "queue.consume"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option prefetch_count {
+  type "count"
+  default 100
+}
+
+message frame {
+  field type { wire "u8" }
+  field channel { wire "u16be" }
+  field size { wire "u32be" }
+  field payload { wire "bytes" constraint "[size]" }
+}
+
+message basic_publish {
+  field exchange { wire "string" }
+  field routing_key { wire "string" }
+  field mandatory { wire "bool" }
+  field body { wire "bytes" }
+}
+
+message connection_start {
+  field version_major { wire "u8" }
+  field version_minor { wire "u8" }
+  field mechanisms { wire "string" }
+  field locales { wire "string" }
+}
+
+message channel_open {
+  field channel { wire "u16be" }
+  field out_of_band { wire "string" optional true }
+}
+
+message basic_ack {
+  field delivery_tag { wire "u64be" }
+  field multiple { wire "bool" }
+}
+
+message queue_declare {
+  field queue { wire "string" }
+  field durable { wire "bool" }
+  field exclusive { wire "bool" }
+  field auto_delete { wire "bool" }
+  field arguments { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating"]
+  transitions [
+    { from "initial" event "BASIC_PUBLISH" to "active" args "" action "" },
+    { from "active" event "BASIC_PUBLISH" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CONNECTION_START" to "negotiating" args "" action "" },
+    { from "negotiating" event "TUNE_OK" to "active" args "" action "" },
+    { from "active" event "CONNECTION_CLOSE" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "access_refused" wire "403_access_refused" },
+    { name "channel_not_found" wire "404_not_found" },
+    { name "precondition_failed" wire "406_precondition_failed" },
+  ]
+}

@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol sse {
+  version "1"
+  tier "A"
+  oracle "browsers EventSource"
+  bearer "http1 | http2 | http3"
+  security "none | tls"
+  framing "lines field:value"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    retry "declared"
+    bom_handling "strip_one_utf8_bom"
+    line_endings "cr_lf_crlf"
+  }
+}
+
+map event {
+  wire "event"
+  target "pubsub.subscribe"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option default_retry_ms {
+  type "count"
+  default 3000
+}
+
+message event {
+  field id { wire "string" optional true }
+  field event { wire "string" optional true }
+  field data { wire "string" }
+  field retry { wire "u32" optional true }
+}
+
+message comment {
+  field text { wire "string" }
+  field heartbeat { wire "bool" }
+}
+
+message retry_field {
+  field milliseconds { wire "u32" }
+}
+
+message id_field {
+  field last_event_id { wire "string" }
+}
+
+message event_type_field {
+  field name { wire "string" }
+}
+
+message data_field {
+  field line { wire "string" }
+}
+
+message stream_response {
+  field status { wire "u16" constraint "== 200" }
+  field content_type { wire "string" }
+  field cache_control { wire "string" }
+}
+
+message reconnect_request {
+  field last_event_id { wire "string" optional true }
+  field accept { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "connecting", "reconnecting"]
+  transitions [
+    { from "initial" event "EVENT" to "active" args "" action "" },
+    { from "active" event "EVENT" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CONNECT" to "connecting" args "" action "" },
+    { from "connecting" event "OPEN" to "active" args "" action "" },
+    { from "active" event "COMMENT_HEARTBEAT" to "active" args "" action "" },
+    { from "active" event "CONNECTION_DROP" to "reconnecting" args "" action "" },
+    { from "reconnecting" event "RETRY_TIMER" to "connecting" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "http_error_status" wire "non_200_status_fails_connection" },
+    { name "wrong_content_type" wire "content_type_not_text_event_stream" },
+    { name "cors_blocked" wire "cors_check_failed" },
+  ]
+}

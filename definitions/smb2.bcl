@@ -1,0 +1,104 @@
+bcl { edition 2 strict true }
+
+protocol smb2 {
+  version "3.1.1"
+  tier "C"
+  oracle "Windows, Samba"
+  bearer "tcp(445)"
+  security "spnego + signing"
+  framing "length_prefixed credits"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    credits "charge_per_request"
+    signing_required "negotiate_declared"
+    large_mtu "capability_gated"
+  }
+}
+
+map CREATE_READ_WRITE {
+  wire "CREATE/READ/WRITE"
+  target "file.handle_io"
+  args ""
+}
+
+map CHANGE_NOTIFY {
+  wire "CHANGE_NOTIFY"
+  target "file.watch"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option credit_window {
+  type "count"
+  default 512
+}
+
+message header {
+  field magic { wire "bytes" constraint "[4]" }
+  field command { wire "u16le" }
+  field credits { wire "u16le" }
+  field message_id { wire "u64le" }
+  field tree_id { wire "u32le" }
+}
+
+message create {
+  field path { wire "string" }
+  field access { wire "u32le" }
+  field disposition { wire "u32le" }
+}
+
+message negotiate {
+  field dialects { wire "u16le" repeated true }
+  field capabilities { wire "u32le" }
+  field client_guid { wire "bytes" constraint "[16]" }
+  field security_mode { wire "u16le" }
+}
+
+message session_setup {
+  field flags { wire "u8" }
+  field security_mode { wire "u8" }
+  field capabilities { wire "u32le" }
+  field channel { wire "u32le" }
+  field security_buffer { wire "bytes" }
+}
+
+message read {
+  field length { wire "u32le" }
+  field offset { wire "u64le" }
+  field file_id { wire "bytes" constraint "[16]" }
+  field minimum_count { wire "u32le" }
+}
+
+message tree_connect {
+  field path { wire "string" }
+  field flags { wire "u16le" }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiated", "authenticated"]
+  transitions [
+    { from "initial" event "CREATE_READ_WRITE" to "active" args "" action "" },
+    { from "active" event "CREATE_READ_WRITE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "NEGOTIATE" to "negotiated" args "" action "" },
+    { from "negotiated" event "SESSION_SETUP" to "authenticated" args "" action "" },
+    { from "authenticated" event "TREE_CONNECT" to "active" args "" action "" },
+    { from "active" event "LOGOFF" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "access_denied_smb" wire "status_access_denied" },
+    { name "object_name_not_found" wire "status_object_name_not_found" },
+    { name "sharing_violation" wire "status_sharing_violation" },
+  ]
+}

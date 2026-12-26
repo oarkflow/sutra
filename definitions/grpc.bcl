@@ -1,0 +1,92 @@
+bcl { edition 2 strict true }
+
+protocol grpc {
+  version "1"
+  tier "B"
+  oracle "grpcurl, official SDKs"
+  bearer "http2 | http3"
+  security "none | tls"
+  framing "length_prefixed protobuf"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    trailers "grpc_status"
+    max_receive_message "configurable"
+    compression "negotiated_encoding"
+  }
+}
+
+map method {
+  wire "method"
+  target "rpc.call"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_receive_message {
+  type "bytes"
+  default 4194304
+}
+
+message frame {
+  field compressed { wire "bool" }
+  field length { wire "u32be" }
+  field message { wire "bytes" constraint "[length]" }
+}
+
+message status {
+  field code { wire "u32" }
+  field message { wire "string" }
+  field details { wire "bytes" repeated true }
+}
+
+message call_headers {
+  field method { wire "string" }
+  field authority { wire "string" }
+  field content_type { wire "string" }
+  field timeout { wire "string" optional true }
+  field metadata { wire "string" repeated true }
+}
+
+message trailers {
+  field status_code { wire "u32" constraint "in 0..16" }
+  field status_message { wire "string" }
+  field details { wire "bytes" repeated true }
+}
+
+message health_check {
+  field service { wire "string" }
+  field status { wire "token" constraint "in {serving, not_serving, unknown}" }
+}
+
+message reflection_request {
+  field symbol { wire "string" optional true }
+  field filename { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "streaming", "awaiting_trailers"]
+  transitions [
+    { from "initial" event "METHOD" to "active" args "" action "" },
+    { from "active" event "METHOD" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CALL_HEADERS" to "streaming" args "" action "" },
+    { from "streaming" event "HALF_CLOSE" to "awaiting_trailers" args "" action "" },
+    { from "awaiting_trailers" event "TRAILERS" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "deadline_exceeded" wire "4_deadline_exceeded" },
+    { name "unavailable" wire "14_unavailable" },
+    { name "resource_exhausted" wire "8_resource_exhausted" },
+  ]
+}

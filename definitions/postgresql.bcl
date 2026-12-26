@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol postgresql {
+  version "3.0"
+  tier "B"
+  oracle "psql, pgbench"
+  bearer "tcp | tls | unix"
+  security "scram_sha256 | md5 | trust"
+  framing "length_prefixed typed"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    sqlstate "preserved"
+    protocol_extensions "startup_negotiated"
+    cancel_request "separate_connection"
+  }
+}
+
+map Query {
+  wire "Query"
+  target "query.execute"
+  args ""
+}
+
+map CopyIn_Out {
+  wire "CopyIn/Out"
+  target "stream.bulk"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option statement_timeout_ms {
+  type "count"
+  default 0
+}
+
+message startup {
+  field protocol { wire "u32be" }
+  field params { wire "string" repeated true }
+}
+
+message query {
+  field sql { wire "string" }
+  field params { wire "bytes" repeated true }
+}
+
+message row {
+  field columns { wire "string" repeated true }
+  field values { wire "bytes" repeated true }
+}
+
+message parse {
+  field statement { wire "string" }
+  field sql { wire "string" }
+  field param_types { wire "u32be" repeated true }
+}
+
+message bind {
+  field portal { wire "string" }
+  field statement { wire "string" }
+  field params { wire "bytes" repeated true }
+  field result_formats { wire "u16be" repeated true }
+}
+
+message copy_data {
+  field data { wire "bytes" }
+}
+
+message error_response {
+  field severity { wire "token" constraint "in {error, fatal, panic}" }
+  field sqlstate { wire "string" }
+  field message { wire "string" }
+  field detail { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "authenticating", "copying"]
+  transitions [
+    { from "initial" event "QUERY" to "active" args "" action "" },
+    { from "active" event "QUERY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "STARTUP" to "authenticating" args "" action "" },
+    { from "authenticating" event "AUTH_OK" to "active" args "" action "" },
+    { from "active" event "PARSE_BIND_EXECUTE" to "active" args "" action "" },
+    { from "active" event "COPY_IN" to "copying" args "" action "" },
+    { from "copying" event "COPY_DONE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "unique_violation" wire "23505_unique_violation" },
+    { name "undefined_table" wire "42p01_undefined_table" },
+    { name "invalid_password" wire "28p01_invalid_password" },
+  ]
+}

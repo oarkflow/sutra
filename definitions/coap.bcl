@@ -1,0 +1,102 @@
+bcl { edition 2 strict true }
+
+protocol coap {
+  version "7252"
+  tier "B"
+  oracle "libcoap, aiocoap"
+  bearer "udp | dtls | tcp"
+  security "dtls | oscore"
+  framing "fixed header options delta_tlv"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    confirmable "ack_retransmit"
+    ack_timeout "2_seconds_initial"
+    max_retransmit 4
+  }
+}
+
+map GET_PUT {
+  wire "GET/PUT"
+  target "kv.resource"
+  args ""
+}
+
+map Observe {
+  wire "Observe"
+  target "watch.resource"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option ack_timeout_ms {
+  type "count"
+  default 2000
+}
+
+message message {
+  field version { wire "bits" constraint "(2)" }
+  field type { wire "bits" constraint "(2)" }
+  field token_length { wire "bits" constraint "(4)" }
+  field code { wire "u8" }
+  field message_id { wire "u16be" }
+  field token { wire "bytes" }
+  field options { wire "bytes" }
+  field payload { wire "bytes" }
+}
+
+message observe {
+  field token { wire "bytes" }
+  field sequence { wire "u32be" }
+}
+
+message ack {
+  field message_id { wire "u16be" }
+  field code { wire "u8" }
+  field token { wire "bytes" }
+}
+
+message reset {
+  field message_id { wire "u16be" }
+}
+
+message block_option {
+  field block_number { wire "u32" }
+  field more { wire "bool" }
+  field size_exponent { wire "u8" constraint "in 0..6" }
+}
+
+message response {
+  field code { wire "u8" }
+  field token { wire "bytes" }
+  field content_format { wire "u16be" optional true }
+  field payload { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_ack"]
+  transitions [
+    { from "initial" event "GET_PUT" to "active" args "" action "" },
+    { from "active" event "GET_PUT" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "CON_REQUEST" to "awaiting_ack" args "" action "" },
+    { from "awaiting_ack" event "ACK" to "active" args "" action "" },
+    { from "awaiting_ack" event "RESET" to "active" args "" action "" },
+    { from "active" event "OBSERVE_NOTIFY" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "bad_option" wire "4.02_bad_option" },
+    { name "request_entity_too_large" wire "4.13_request_entity_too_large" },
+    { name "unsupported_content_format" wire "4.15_unsupported_content_format" },
+  ]
+}

@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol wireguard {
+  version "1"
+  tier "C"
+  oracle "wireguard-tools"
+  bearer "udp"
+  security "noise_ik static_keys"
+  framing "fixed typed encrypted"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    rekey "timer"
+    cryptokey_routing "allowed_ips"
+    rekey_after_messages "2_pow_60"
+    reject_after_time "180_seconds"
+  }
+}
+
+map ip_packet {
+  wire "ip_packet"
+  target "datagram.tunnel"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option persistent_keepalive {
+  type "seconds"
+  default 25
+}
+
+message handshake_init {
+  field sender_index { wire "u32le" }
+  field ephemeral { wire "bytes" constraint "[32]" }
+  field encrypted_static { wire "bytes" }
+  field timestamp { wire "bytes" }
+}
+
+message transport {
+  field receiver_index { wire "u32le" }
+  field counter { wire "u64le" }
+  field encrypted { wire "bytes" }
+}
+
+message handshake_response {
+  field sender_index { wire "u32le" }
+  field receiver_index { wire "u32le" }
+  field ephemeral { wire "bytes" constraint "[32]" }
+  field encrypted_empty { wire "bytes" constraint "[16]" }
+}
+
+message cookie_reply {
+  field receiver_index { wire "u32le" }
+  field nonce { wire "bytes" constraint "[24]" }
+  field encrypted_cookie { wire "bytes" }
+}
+
+message keepalive {
+  field receiver_index { wire "u32le" }
+  field counter { wire "u64le" }
+  field encrypted_empty { wire "bytes" constraint "[16]" }
+}
+
+message peer_config {
+  field public_key { wire "bytes" constraint "[32]" }
+  field allowed_ips { wire "string" repeated true }
+  field endpoint { wire "string" optional true }
+  field persistent_keepalive { wire "u16le" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "handshaking"]
+  transitions [
+    { from "initial" event "IP_PACKET" to "active" args "" action "" },
+    { from "active" event "IP_PACKET" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HANDSHAKE_INIT" to "handshaking" args "" action "" },
+    { from "handshaking" event "HANDSHAKE_RESPONSE" to "active" args "" action "" },
+    { from "active" event "REKEY_AFTER_TIME" to "handshaking" args "" action "" },
+    { from "handshaking" event "COOKIE_REPLY" to "handshaking" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_mac1" wire "mac1_verification_failed" },
+    { name "stale_timestamp" wire "timestamp_replay_rejected" },
+    { name "unknown_peer" wire "no_peer_for_public_key" },
+  ]
+}

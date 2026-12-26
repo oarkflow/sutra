@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol memcached {
+  version "1.6"
+  tier "A"
+  oracle "memcached clients"
+  bearer "tcp | udp"
+  security "sasl optional"
+  framing "lines + bulk"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    max_value "1mb"
+    key_max_length 250
+    cas_semantics "compare_and_swap"
+  }
+}
+
+map get_set_delete {
+  wire "get/set/delete"
+  target "kv.command"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_item_size {
+  type "bytes"
+  default 1048576
+}
+
+message command {
+  field verb { wire "token" }
+  field key { wire "string" }
+  field flags { wire "u32" }
+  field exptime { wire "i64" }
+  field bytes { wire "u32" }
+}
+
+message value {
+  field key { wire "string" }
+  field flags { wire "u32" }
+  field data { wire "bytes" }
+  field cas { wire "u64" optional true }
+}
+
+message storage_command {
+  field verb { wire "token" constraint "in {set, add, replace, append, prepend, cas}" }
+  field key { wire "string" }
+  field flags { wire "u32" }
+  field exptime { wire "i64" }
+  field cas_unique { wire "u64" optional true }
+  field noreply { wire "bool" }
+}
+
+message incr_decr {
+  field key { wire "string" }
+  field delta { wire "u64" }
+  field noreply { wire "bool" }
+}
+
+message stats {
+  field arg { wire "string" optional true }
+  field lines { wire "string" repeated true }
+}
+
+message meta_command {
+  field verb { wire "token" constraint "in {mg, ms, md, me}" }
+  field key { wire "string" }
+  field flags { wire "string" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "GET_SET_DELETE" to "active" args "" action "" },
+    { from "active" event "GET_SET_DELETE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "VERSION" to "active" args "" action "" },
+    { from "active" event "STORAGE" to "active" args "" action "" },
+    { from "active" event "FLUSH_ALL" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "client_error" wire "CLIENT_ERROR" },
+    { name "server_error" wire "SERVER_ERROR" },
+    { name "object_too_large" wire "SERVER_ERROR_object_too_large_for_cache" },
+  ]
+}

@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol imap {
+  version "4rev2"
+  tier "B"
+  oracle "mutt, Thunderbird"
+  bearer "tcp | tls"
+  security "login | sasl"
+  framing "tagged_lines literals"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    literal "synchronizing"
+    uidvalidity "reported_on_select"
+    literal_plus "capability_gated"
+  }
+}
+
+map FETCH {
+  wire "FETCH"
+  target "document.read"
+  args ""
+}
+
+map IDLE {
+  wire "IDLE"
+  target "watch.mailbox"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option idle_timeout {
+  type "seconds"
+  default 1740
+}
+
+message command {
+  field tag { wire "token" }
+  field verb { wire "token" }
+  field args { wire "string" repeated true }
+  field literal { wire "bytes" optional true }
+}
+
+message response {
+  field tag { wire "token" }
+  field code { wire "token" }
+  field text { wire "string" }
+}
+
+message capability {
+  field capabilities { wire "string" repeated true }
+}
+
+message select_mailbox {
+  field mailbox { wire "string" }
+  field read_only { wire "bool" }
+}
+
+message fetch_response {
+  field uid { wire "u32" }
+  field flags { wire "string" repeated true }
+  field internal_date { wire "timestamp" }
+  field body { wire "bytes" }
+}
+
+message store_flags {
+  field sequence_set { wire "string" }
+  field mode { wire "token" constraint "in {add, remove, replace}" }
+  field flags { wire "string" repeated true }
+  field silent { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed", "selected", "idling"]
+  transitions [
+    { from "initial" event "FETCH" to "active" args "" action "" },
+    { from "active" event "FETCH" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CAPABILITY" to "active" args "" action "" },
+    { from "active" event "SELECT" to "selected" args "" action "" },
+    { from "selected" event "IDLE" to "idling" args "" action "" },
+    { from "idling" event "DONE" to "selected" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "bad_command" wire "bad" },
+    { name "no_such_mailbox" wire "no_nonexistent" },
+    { name "try_create" wire "no_trycreate" },
+  ]
+}

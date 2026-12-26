@@ -1,0 +1,95 @@
+bcl { edition 2 strict true }
+
+protocol protobuf {
+  version "proto3"
+  tier "A"
+  oracle "protoc, official runtimes"
+  bearer "in-process"
+  security "none"
+  framing "wire_varint schema"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    unknown_fields "preserve"
+    reserved_field_numbers "19000_to_19999"
+    unknown_enum_values "preserved_proto3"
+  }
+}
+
+map decode {
+  wire "decode"
+  target "codec.decode"
+  args ""
+}
+
+map encode {
+  wire "encode"
+  target "codec.encode"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_recursion_depth {
+  type "count"
+  default 100
+}
+
+message field {
+  field number { wire "u32" }
+  field wire_type { wire "u8" constraint "in 0..5" }
+  field value { wire "bytes" }
+}
+
+message message {
+  field fields { wire "bytes" repeated true }
+  field unknown { wire "bytes" repeated true }
+}
+
+message varint_field {
+  field number { wire "u32" constraint "in 1..536870911" }
+  field value { wire "u64" }
+}
+
+message length_delimited {
+  field number { wire "u32" constraint "in 1..536870911" }
+  field length { wire "varint" }
+  field data { wire "bytes" constraint "[length]" }
+}
+
+message fixed32_field {
+  field number { wire "u32" constraint "in 1..536870911" }
+  field value { wire "u32le" }
+}
+
+message packed_repeated {
+  field number { wire "u32" constraint "in 1..536870911" }
+  field length { wire "varint" }
+  field elements { wire "bytes" constraint "[length]" }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "DECODE" to "active" args "" action "" },
+    { from "active" event "DECODE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "ENCODE" to "active" args "" action "" },
+    { from "active" event "SKIP_UNKNOWN" to "active" args "" action "" },
+    { from "any" event "RESET" to "initial" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "invalid_wire_type" wire "invalid_wire_type_6_7" },
+    { name "truncated_varint" wire "truncated_varint" },
+    { name "field_number_zero" wire "field_number_zero" },
+  ]
+}

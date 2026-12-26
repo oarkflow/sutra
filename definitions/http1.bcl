@@ -1,0 +1,99 @@
+bcl { edition 2 strict true }
+
+protocol http1 {
+  version "1.1"
+  tier "B"
+  oracle "curl, browsers"
+  bearer "tcp | tls"
+  security "none | tls"
+  framing "header_body"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_headers "64kb"
+    unknown_fields "preserve"
+    chunked_encoding "required_support"
+    max_uri_length "configurable"
+  }
+}
+
+map request {
+  wire "request"
+  target "rpc.call"
+  args ""
+}
+
+map response {
+  wire "response"
+  target "rpc.reply"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_header_bytes {
+  type "bytes"
+  default 65536
+}
+
+message request {
+  field method { wire "token" }
+  field target { wire "uri" }
+  field version { wire "string" }
+  field headers { wire "string" repeated true }
+  field body { wire "stream" }
+}
+
+message response {
+  field status { wire "u16" constraint "in 100..599" }
+  field headers { wire "string" repeated true }
+  field body { wire "stream" }
+  field trailers { wire "string" repeated true }
+}
+
+message chunk {
+  field size { wire "u32" }
+  field extensions { wire "string" repeated true }
+  field data { wire "bytes" constraint "[size]" }
+}
+
+message trailer_section {
+  field fields { wire "string" repeated true }
+}
+
+message expect_continue {
+  field expect { wire "token" constraint "in {continue_100}" }
+}
+
+message range_request {
+  field range { wire "string" }
+  field if_range { wire "string" optional true }
+  field unit { wire "token" constraint "in {bytes, none}" }
+}
+
+session main {
+  states ["initial", "active", "closed", "awaiting_continue", "upgraded", "tunnelled"]
+  transitions [
+    { from "initial" event "REQUEST" to "active" args "" action "" },
+    { from "active" event "REQUEST" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "EXPECT_100" to "awaiting_continue" args "" action "" },
+    { from "awaiting_continue" event "CONTINUE_100" to "active" args "" action "" },
+    { from "active" event "UPGRADE" to "upgraded" args "" action "" },
+    { from "active" event "CONNECT" to "tunnelled" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "bad_request" wire "400_bad_request" },
+    { name "payload_too_large" wire "413_payload_too_large" },
+    { name "range_not_satisfiable" wire "416_range_not_satisfiable" },
+  ]
+}

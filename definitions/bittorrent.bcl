@@ -1,0 +1,100 @@
+bcl { edition 2 strict true }
+
+protocol bittorrent {
+  version "1.0"
+  tier "B"
+  oracle "libtorrent clients"
+  bearer "tcp | utp"
+  security "none | mse"
+  framing "length_prefixed typed"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    hash_verified "sha1"
+    block_size "16kb_typical"
+    max_pending_requests "configurable"
+  }
+}
+
+map piece {
+  wire "piece"
+  target "object.read_block"
+  args ""
+}
+
+map bitfield {
+  wire "bitfield"
+  target "control.have"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_pending_requests {
+  type "count"
+  default 100
+}
+
+message handshake {
+  field info_hash { wire "bytes" constraint "[20]" }
+  field peer_id { wire "bytes" constraint "[20]" }
+}
+
+message piece {
+  field index { wire "u32be" }
+  field begin { wire "u32be" }
+  field block { wire "bytes" }
+}
+
+message bitfield {
+  field piece_count { wire "u32be" }
+  field bits { wire "bytes" }
+}
+
+message have {
+  field piece_index { wire "u32be" }
+}
+
+message request {
+  field index { wire "u32be" }
+  field begin { wire "u32be" }
+  field length { wire "u32be" constraint "in 1..16384" }
+}
+
+message cancel {
+  field index { wire "u32be" }
+  field begin { wire "u32be" }
+  field length { wire "u32be" }
+}
+
+message interested {
+  field am_interested { wire "bool" }
+  field peer_choking { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed", "connected", "choked"]
+  transitions [
+    { from "initial" event "PIECE" to "active" args "" action "" },
+    { from "active" event "PIECE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HANDSHAKE" to "connected" args "" action "" },
+    { from "connected" event "BITFIELD" to "active" args "" action "" },
+    { from "active" event "CHOKE" to "choked" args "" action "" },
+    { from "choked" event "UNCHOKE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "info_hash_mismatch" wire "handshake_info_hash_mismatch" },
+    { name "piece_hash_failed" wire "piece_sha1_mismatch" },
+    { name "invalid_message_length" wire "invalid_message_length" },
+  ]
+}

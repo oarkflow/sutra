@@ -1,0 +1,95 @@
+bcl { edition 2 strict true }
+
+protocol asn1 {
+  version "X.680"
+  tier "A"
+  oracle "openssl asn1parse"
+  bearer "in-process"
+  security "none"
+  framing "ber|der|per schema"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    schema "imported"
+    der_canonical "required_when_der"
+    max_nesting_depth 64
+  }
+}
+
+map decode {
+  wire "decode"
+  target "codec.decode"
+  args ""
+}
+
+map encode {
+  wire "encode"
+  target "codec.encode"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_depth {
+  type "count"
+  default 64
+}
+
+message tlv {
+  field tag { wire "u8" }
+  field length { wire "varint" }
+  field value { wire "bytes" constraint "[length]" }
+}
+
+message oid {
+  field arcs { wire "u32" repeated true }
+}
+
+message sequence {
+  field tag { wire "u8" }
+  field constructed { wire "bool" }
+  field elements { wire "bytes" repeated true }
+}
+
+message bit_string {
+  field unused_bits { wire "u8" constraint "in 0..7" }
+  field named_bits { wire "string" optional true repeated true }
+  field data { wire "bytes" }
+}
+
+message enumerated {
+  field value { wire "i64" }
+  field name { wire "string" optional true }
+}
+
+message utc_time {
+  field text { wire "string" }
+  field zone_offset { wire "string" optional true }
+  field century_window { wire "token" constraint "in {1950_2049}" }
+}
+
+session main {
+  states ["initial", "active", "closed"]
+  transitions [
+    { from "initial" event "DECODE" to "active" args "" action "" },
+    { from "active" event "DECODE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "ENCODE" to "active" args "" action "" },
+    { from "active" event "VALIDATE" to "active" args "" action "" },
+    { from "any" event "RESET" to "initial" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "der_indefinite_length" wire "der_indefinite_length_forbidden" },
+    { name "truncated_tlv" wire "truncated_tlv" },
+    { name "non_minimal_length" wire "non_minimal_length_encoding" },
+  ]
+}

@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol pop3 {
+  version "1939"
+  tier "A"
+  oracle "mail clients"
+  bearer "tcp | tls"
+  security "user_pass | apop"
+  framing "lines +OK/-ERR"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    state "auth/transaction/update"
+    apop_timestamp "greeting_declared"
+    pipelining "capa_declared"
+  }
+}
+
+map RETR {
+  wire "RETR"
+  target "document.read"
+  args ""
+}
+
+map DELE {
+  wire "DELE"
+  target "document.delete"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option autologout_timer {
+  type "seconds"
+  default 600
+}
+
+message command {
+  field verb { wire "token" }
+  field arg { wire "string" optional true }
+}
+
+message response {
+  field ok { wire "bool" }
+  field text { wire "string" }
+  field data { wire "bytes" optional true }
+}
+
+message greeting {
+  field timestamp { wire "string" optional true }
+  field text { wire "string" }
+}
+
+message capa {
+  field capabilities { wire "string" repeated true }
+  field implementation { wire "string" optional true }
+  field expire { wire "string" optional true }
+  field login_delay { wire "u32" optional true }
+}
+
+message list_entry {
+  field message_number { wire "u32" }
+  field octets { wire "u64" }
+}
+
+message uidl {
+  field message_number { wire "u32" }
+  field unique_id { wire "string" }
+  field persistent { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed", "authorization", "transaction", "update"]
+  transitions [
+    { from "initial" event "RETR" to "active" args "" action "" },
+    { from "active" event "RETR" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "GREETING" to "authorization" args "" action "" },
+    { from "authorization" event "USER_PASS" to "transaction" args "" action "" },
+    { from "transaction" event "DELE" to "transaction" args "" action "" },
+    { from "transaction" event "QUIT" to "update" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "auth_failed" wire "-ERR_authentication_failed" },
+    { name "no_such_message" wire "-ERR_no_such_message" },
+    { name "mailbox_locked" wire "-ERR_mailbox_locked" },
+  ]
+}

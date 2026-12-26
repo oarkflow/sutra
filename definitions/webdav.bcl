@@ -1,0 +1,104 @@
+bcl { edition 2 strict true }
+
+protocol webdav {
+  version "4918"
+  tier "B"
+  oracle "rclone, cadaver"
+  bearer "http1 | http2"
+  security "basic | digest | tls"
+  framing "http xml_properties"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    depth "0|1|infinity"
+    depth_infinity "may_be_refused"
+    lock_token_format "opaquelocktoken_uri"
+  }
+}
+
+map PROPFIND {
+  wire "PROPFIND"
+  target "file.stat"
+  args ""
+}
+
+map PUT {
+  wire "PUT"
+  target "file.write"
+  args ""
+}
+
+map LOCK {
+  wire "LOCK"
+  target "file.lease"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option lock_timeout {
+  type "seconds"
+  default 3600
+}
+
+message request {
+  field method { wire "token" }
+  field path { wire "string" }
+  field depth { wire "string" optional true }
+  field body { wire "bytes" optional true }
+}
+
+message multistatus {
+  field responses { wire "bytes" repeated true }
+}
+
+message propfind {
+  field path { wire "string" }
+  field depth { wire "token" constraint "in {zero, one, infinity}" }
+  field properties { wire "string" repeated true }
+}
+
+message lock {
+  field path { wire "string" }
+  field scope { wire "token" constraint "in {exclusive, shared}" }
+  field type { wire "token" }
+  field owner { wire "string" optional true }
+  field timeout { wire "string" optional true }
+}
+
+message mkcol {
+  field path { wire "string" }
+  field body { wire "bytes" optional true }
+}
+
+message move {
+  field source { wire "string" }
+  field destination { wire "string" }
+  field overwrite { wire "bool" }
+}
+
+session main {
+  states ["initial", "active", "closed", "locked"]
+  transitions [
+    { from "initial" event "PROPFIND" to "active" args "" action "" },
+    { from "active" event "PROPFIND" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "LOCK" to "locked" args "" action "" },
+    { from "locked" event "UNLOCK" to "active" args "" action "" },
+    { from "active" event "MKCOL" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "locked" wire "423_locked" },
+    { name "insufficient_storage" wire "507_insufficient_storage" },
+    { name "failed_dependency" wire "424_failed_dependency" },
+  ]
+}

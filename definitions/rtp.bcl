@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol rtp {
+  version "3550"
+  tier "B"
+  oracle "ffmpeg, browsers"
+  bearer "udp | dtls_srtp"
+  security "srtp optional"
+  framing "fixed header sequence timestamp"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    delivery "at_most_once"
+    rtcp_bandwidth "5_percent_of_session"
+    header_extensions "sdp_negotiated"
+  }
+}
+
+map packet {
+  wire "packet"
+  target "media.frame"
+  args ""
+}
+
+map rtcp {
+  wire "rtcp"
+  target "media.report"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option jitter_buffer_ms {
+  type "count"
+  default 120
+}
+
+message packet {
+  field version { wire "bits" constraint "(2)" }
+  field payload_type { wire "bits" constraint "(7)" }
+  field sequence { wire "u16be" }
+  field timestamp { wire "u32be" }
+  field ssrc { wire "u32be" }
+  field payload { wire "bytes" }
+}
+
+message report {
+  field ssrc { wire "u32be" }
+  field lost { wire "u32be" }
+  field jitter { wire "u32be" }
+}
+
+message rtcp_sender_report {
+  field ssrc { wire "u32be" }
+  field ntp_timestamp { wire "u64be" }
+  field rtp_timestamp { wire "u32be" }
+  field packet_count { wire "u32be" }
+  field octet_count { wire "u32be" }
+}
+
+message rtcp_bye {
+  field sources { wire "u32be" repeated true }
+  field reason { wire "string" optional true }
+}
+
+message rtcp_sdes {
+  field ssrc { wire "u32be" }
+  field cname { wire "string" }
+  field name { wire "string" optional true }
+}
+
+message header_extension {
+  field profile { wire "u16be" }
+  field length { wire "u16be" }
+  field elements { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating"]
+  transitions [
+    { from "initial" event "PACKET" to "active" args "" action "" },
+    { from "active" event "PACKET" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "SDP_OFFER" to "negotiating" args "" action "" },
+    { from "negotiating" event "FIRST_PACKET" to "active" args "" action "" },
+    { from "active" event "RTCP_BYE" to "closed" args "" action "" },
+    { from "active" event "SSRC_COLLISION" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "sequence_gap" wire "sequence_discontinuity" },
+    { name "ssrc_collision" wire "ssrc_collision_detected" },
+    { name "payload_type_unknown" wire "unknown_payload_type" },
+  ]
+}

@@ -1,0 +1,104 @@
+bcl { edition 2 strict true }
+
+protocol opcua {
+  version "1.05"
+  tier "B"
+  oracle "open62541 interop"
+  bearer "tcp | https"
+  security "x509 secure_channel"
+  framing "chunked_messages binary"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_chunk "negotiated"
+    chunk_limits "hello_negotiated"
+    security_policies "profile_declared"
+  }
+}
+
+map Read_Write {
+  wire "Read/Write"
+  target "device.value_io"
+  args ""
+}
+
+map Publish {
+  wire "Publish"
+  target "watch.values"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option session_timeout_ms {
+  type "count"
+  default 3600000
+}
+
+message chunk {
+  field type { wire "bytes" constraint "[3]" }
+  field final { wire "u8" }
+  field size { wire "u32le" }
+  field body { wire "bytes" }
+}
+
+message read {
+  field nodes { wire "string" repeated true }
+  field max_age { wire "f64" }
+}
+
+message hello {
+  field protocol_version { wire "u32le" }
+  field receive_buffer_size { wire "u32le" }
+  field send_buffer_size { wire "u32le" }
+  field max_message_size { wire "u32le" }
+  field max_chunk_count { wire "u32le" }
+  field endpoint_url { wire "string" }
+}
+
+message open_secure_channel {
+  field security_mode { wire "token" constraint "in {none, sign, sign_and_encrypt}" }
+  field client_nonce { wire "bytes" }
+  field requested_lifetime { wire "u32le" }
+}
+
+message create_session {
+  field client_description { wire "bytes" }
+  field session_name { wire "string" }
+  field requested_session_timeout { wire "f64" }
+  field max_response_message_size { wire "u32le" }
+}
+
+message publish {
+  field subscription_id { wire "u32le" }
+  field available_sequence_numbers { wire "u32le" repeated true }
+  field more_notifications { wire "bool" }
+  field notifications { wire "bytes" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "acknowledged", "secure"]
+  transitions [
+    { from "initial" event "READ_WRITE" to "active" args "" action "" },
+    { from "active" event "READ_WRITE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HELLO" to "acknowledged" args "" action "" },
+    { from "acknowledged" event "OPEN_SECURE_CHANNEL" to "secure" args "" action "" },
+    { from "secure" event "CREATE_SESSION" to "active" args "" action "" },
+    { from "active" event "CLOSE_SESSION" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "bad_certificate_untrusted" wire "bad_certificateuntrusted" },
+    { name "bad_session_id_invalid" wire "bad_sessionidinvalid" },
+    { name "bad_too_many_subscriptions" wire "bad_toomanysubscriptions" },
+  ]
+}

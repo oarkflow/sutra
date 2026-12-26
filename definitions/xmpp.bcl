@@ -1,0 +1,100 @@
+bcl { edition 2 strict true }
+
+protocol xmpp {
+  version "1.0"
+  tier "B"
+  oracle "Prosody interop"
+  bearer "tcp | tls | websocket"
+  security "sasl + tls"
+  framing "xml_stream stanzas"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_stanza "configurable"
+    stream_management "xep_0198_optional"
+    roster_versioning "xep_0237_optional"
+  }
+}
+
+map message {
+  wire "message"
+  target "pubsub.message"
+  args ""
+}
+
+map iq {
+  wire "iq"
+  target "rpc.call"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option ping_interval {
+  type "seconds"
+  default 60
+}
+
+message stanza {
+  field kind { wire "token" }
+  field from { wire "string" optional true }
+  field to { wire "string" optional true }
+  field id { wire "string" optional true }
+  field body { wire "bytes" }
+}
+
+message iq {
+  field type { wire "token" }
+  field query { wire "bytes" }
+}
+
+message presence {
+  field type { wire "token" constraint "in {available, unavailable, subscribe, subscribed, probe}" }
+  field show { wire "token" optional true }
+  field status { wire "string" optional true }
+  field priority { wire "i8" optional true }
+}
+
+message message_stanza {
+  field type { wire "token" constraint "in {chat, groupchat, headline, normal}" }
+  field body { wire "string" optional true }
+  field thread { wire "string" optional true }
+}
+
+message stream_features {
+  field mechanisms { wire "string" repeated true }
+  field bind_required { wire "bool" }
+  field session_optional { wire "bool" }
+}
+
+message sasl_auth {
+  field mechanism { wire "token" constraint "in {plain, scram_sha_1, scram_sha_256}" }
+  field initial_response { wire "string" optional true }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating", "restarting_stream"]
+  transitions [
+    { from "initial" event "MESSAGE" to "active" args "" action "" },
+    { from "active" event "MESSAGE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "STREAM_OPEN" to "negotiating" args "" action "" },
+    { from "negotiating" event "SASL_SUCCESS" to "restarting_stream" args "" action "" },
+    { from "restarting_stream" event "RESOURCE_BIND" to "active" args "" action "" },
+    { from "active" event "PRESENCE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "not_authorized_xmpp" wire "not-authorized" },
+    { name "item_not_found" wire "item-not-found" },
+    { name "service_unavailable" wire "service-unavailable" },
+  ]
+}

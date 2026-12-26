@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol tftp {
+  version "1350"
+  tier "A"
+  oracle "tftp clients"
+  bearer "udp"
+  security "none"
+  framing "fixed opcode block 512"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    ack "stop_and_wait"
+    blksize_option "rfc2348"
+    timeout_option "rfc2349"
+  }
+}
+
+map RRQ {
+  wire "RRQ"
+  target "file.read"
+  args ""
+}
+
+map WRQ {
+  wire "WRQ"
+  target "file.write"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option block_size {
+  type "bytes"
+  default 512
+}
+
+message request {
+  field opcode { wire "u16be" }
+  field filename { wire "string" }
+  field mode { wire "string" }
+  field options { wire "string" repeated true }
+}
+
+message data {
+  field block { wire "u16be" }
+  field payload { wire "bytes" }
+}
+
+message ack {
+  field block { wire "u16be" }
+}
+
+message error_packet {
+  field code { wire "u16be" constraint "in 0..8" }
+  field message { wire "string" }
+}
+
+message oack {
+  field options { wire "string" repeated true }
+  field blksize { wire "u16be" optional true }
+  field timeout { wire "u8" optional true }
+  field tsize { wire "u64" optional true }
+}
+
+message wrq {
+  field filename { wire "string" }
+  field mode { wire "token" constraint "in {netascii, octet, mail}" }
+  field options { wire "string" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "transferring"]
+  transitions [
+    { from "initial" event "RRQ" to "active" args "" action "" },
+    { from "active" event "RRQ" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "RRQ" to "transferring" args "" action "" },
+    { from "transferring" event "DATA" to "transferring" args "" action "" },
+    { from "transferring" event "FINAL_BLOCK" to "closed" args "" action "" },
+    { from "transferring" event "ERROR" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "file_not_found_tftp" wire "error_1_file_not_found" },
+    { name "access_violation" wire "error_2_access_violation" },
+    { name "disk_full" wire "error_3_disk_full_or_allocation_exceeded" },
+  ]
+}

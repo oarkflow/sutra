@@ -1,0 +1,102 @@
+bcl { edition 2 strict true }
+
+protocol mysql {
+  version "10"
+  tier "B"
+  oracle "mysql client"
+  bearer "tcp | tls | unix"
+  security "caching_sha2"
+  framing "length_prefixed sequenced"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_packet "configurable"
+    capability_flags "negotiated"
+    packet_sequence_reset "per_command"
+  }
+}
+
+map COM_QUERY {
+  wire "COM_QUERY"
+  target "query.execute"
+  args ""
+}
+
+map COM_STMT_PREPARE {
+  wire "COM_STMT_PREPARE"
+  target "query.prepare"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_allowed_packet {
+  type "bytes"
+  default 67108864
+}
+
+message packet {
+  field length { wire "u24le" }
+  field sequence { wire "u8" }
+  field payload { wire "bytes" constraint "[length]" }
+}
+
+message query {
+  field sql { wire "string" }
+}
+
+message handshake {
+  field server_version { wire "string" }
+  field connection_id { wire "u32le" }
+  field auth_plugin_data { wire "bytes" }
+  field capability_flags { wire "u32le" }
+  field auth_plugin_name { wire "string" }
+}
+
+message prepared_statement {
+  field statement_id { wire "u32le" }
+  field num_columns { wire "u16le" }
+  field num_params { wire "u16le" }
+}
+
+message binlog_event {
+  field timestamp { wire "u32le" }
+  field type_code { wire "u8" }
+  field server_id { wire "u32le" }
+  field event_size { wire "u32le" }
+  field next_position { wire "u32le" }
+}
+
+message ok_packet {
+  field affected_rows { wire "varint" }
+  field last_insert_id { wire "varint" }
+  field status_flags { wire "u16le" }
+  field warnings { wire "u16le" }
+}
+
+session main {
+  states ["initial", "active", "closed", "authenticating"]
+  transitions [
+    { from "initial" event "COM_QUERY" to "active" args "" action "" },
+    { from "active" event "COM_QUERY" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "HANDSHAKE" to "authenticating" args "" action "" },
+    { from "authenticating" event "AUTH_SWITCH" to "authenticating" args "" action "" },
+    { from "authenticating" event "OK" to "active" args "" action "" },
+    { from "active" event "COM_STMT_EXECUTE" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "access_denied" wire "1045_access_denied" },
+    { name "unknown_database" wire "1049_unknown_database" },
+    { name "duplicate_entry" wire "1062_duplicate_entry" },
+  ]
+}

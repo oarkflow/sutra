@@ -1,0 +1,97 @@
+bcl { edition 2 strict true }
+
+protocol webtransport {
+  version "1"
+  tier "C"
+  oracle "browsers"
+  bearer "quic"
+  security "tls13"
+  framing "quic streams + datagrams"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    max_sessions "negotiated"
+    datagram_support "settings_declared"
+    max_streams "flow_controlled"
+  }
+}
+
+map datagram {
+  wire "datagram"
+  target "datagram.send"
+  args ""
+}
+
+map stream {
+  wire "stream"
+  target "stream.bidirectional"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option max_datagram_size {
+  type "bytes"
+  default 1200
+}
+
+message session {
+  field url { wire "string" }
+  field protocols { wire "string" repeated true }
+}
+
+message datagram {
+  field payload { wire "bytes" }
+}
+
+message stream_open {
+  field stream_id { wire "varint" }
+  field bidirectional { wire "bool" }
+  field send_order { wire "i64" optional true }
+  field initial_data { wire "bytes" }
+}
+
+message stream_close {
+  field stream_id { wire "varint" }
+  field error_code { wire "varint" }
+  field reason { wire "string" optional true }
+}
+
+message capsule {
+  field type { wire "varint" }
+  field length { wire "varint" }
+  field value { wire "bytes" constraint "[length]" }
+}
+
+message close_session {
+  field error_code { wire "u32be" }
+  field application_error_code { wire "u32be" }
+  field reason { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "connecting"]
+  transitions [
+    { from "initial" event "DATAGRAM" to "active" args "" action "" },
+    { from "active" event "DATAGRAM" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CONNECT_REQUEST" to "connecting" args "" action "" },
+    { from "connecting" event "SESSION_ESTABLISHED" to "active" args "" action "" },
+    { from "active" event "STREAM_OPEN" to "active" args "" action "" },
+    { from "active" event "CLOSE_SESSION" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "session_rejected" wire "connect_rejected_non_2xx" },
+    { name "datagram_too_large" wire "datagram_exceeds_max_datagram_frame_size" },
+    { name "stream_reset_wt" wire "stream_reset_by_peer" },
+  ]
+}

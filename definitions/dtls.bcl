@@ -1,0 +1,94 @@
+bcl { edition 2 strict true }
+
+protocol dtls {
+  version "1.3"
+  tier "C"
+  oracle "openssl s_server -dtls"
+  bearer "udp"
+  security "cert | psk"
+  framing "records epoch sequence"
+  reliability "delivery: at_most_once, ordering: per_connection"
+  compliance {
+    handshake_retransmit "timer"
+    replay_window "64_or_1024"
+    connection_id "negotiated_rfc9146"
+  }
+}
+
+map application_data {
+  wire "application_data"
+  target "datagram.bytes"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option retransmit_timeout_ms {
+  type "count"
+  default 1000
+}
+
+message record {
+  field type { wire "u8" }
+  field version { wire "u16be" }
+  field epoch { wire "u16be" }
+  field sequence { wire "u64be" }
+  field length { wire "u16be" }
+  field fragment { wire "bytes" constraint "[length]" }
+}
+
+message handshake {
+  field msg_type { wire "u8" }
+  field length { wire "u24be" }
+  field message_seq { wire "u16be" }
+  field body { wire "bytes" }
+}
+
+message client_hello {
+  field random { wire "bytes" constraint "[32]" }
+  field cookie { wire "bytes" }
+  field suites { wire "u16be" repeated true }
+  field extensions { wire "bytes" }
+}
+
+message hello_retry_request {
+  field cookie { wire "bytes" }
+  field selected_group { wire "u16be" }
+}
+
+message alert {
+  field level { wire "u8" constraint "in 1..2" }
+  field description { wire "u8" }
+}
+
+message finished {
+  field verify_data { wire "bytes" }
+}
+
+session main {
+  states ["initial", "active", "closed", "handshaking"]
+  transitions [
+    { from "initial" event "APPLICATION_DATA" to "active" args "" action "" },
+    { from "active" event "APPLICATION_DATA" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "CLIENT_HELLO" to "handshaking" args "" action "" },
+    { from "handshaking" event "FINISHED" to "active" args "" action "" },
+    { from "active" event "KEY_UPDATE" to "active" args "" action "" },
+    { from "handshaking" event "ALERT" to "closed" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "bad_record_mac" wire "alert_20_bad_record_mac" },
+    { name "handshake_failure" wire "alert_40_handshake_failure" },
+    { name "illegal_parameter" wire "alert_47_illegal_parameter" },
+  ]
+}

@@ -1,0 +1,116 @@
+bcl { edition 2 strict true }
+
+protocol s3 {
+  version "2006-03-01"
+  tier "B"
+  oracle "aws-cli, rclone"
+  bearer "http1 | http2"
+  security "sigv4"
+  framing "http header_body xml_errors"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    presigned "true"
+    chunked_signing "true"
+    strong_consistency "read_after_write"
+    max_part_size "5gb"
+  }
+}
+
+map PUT_object {
+  wire "PUT object"
+  target "object.put"
+  args ""
+}
+
+map GET_object {
+  wire "GET object"
+  target "object.get"
+  args ""
+}
+
+map multipart {
+  wire "multipart"
+  target "object.multipart"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option part_size {
+  type "bytes"
+  default 8388608
+}
+
+message put_object {
+  field bucket { wire "string" }
+  field key { wire "string" }
+  field body { wire "stream" }
+  field etag { wire "string" }
+}
+
+message get_object {
+  field bucket { wire "string" }
+  field key { wire "string" }
+  field range { wire "string" optional true }
+}
+
+message multipart {
+  field upload_id { wire "string" }
+  field part_number { wire "u32" constraint "in 1..10000" }
+  field body { wire "stream" }
+}
+
+message list_objects {
+  field bucket { wire "string" }
+  field prefix { wire "string" optional true }
+  field continuation_token { wire "string" optional true }
+  field max_keys { wire "u32" constraint "in 1..1000" }
+}
+
+message delete_object {
+  field bucket { wire "string" }
+  field key { wire "string" }
+  field version_id { wire "string" optional true }
+}
+
+message complete_multipart {
+  field bucket { wire "string" }
+  field key { wire "string" }
+  field upload_id { wire "string" }
+  field parts { wire "bytes" repeated true }
+}
+
+message error_document {
+  field code { wire "string" }
+  field message { wire "string" }
+  field request_id { wire "string" }
+  field resource { wire "string" }
+}
+
+session main {
+  states ["initial", "active", "closed", "uploading"]
+  transitions [
+    { from "initial" event "PUT" to "active" args "" action "" },
+    { from "active" event "PUT" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "CREATE_MULTIPART" to "uploading" args "" action "" },
+    { from "uploading" event "UPLOAD_PART" to "uploading" args "" action "" },
+    { from "uploading" event "COMPLETE_MULTIPART" to "active" args "" action "" },
+    { from "uploading" event "ABORT_MULTIPART" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "no_such_key" wire "NoSuchKey" },
+    { name "access_denied_s3" wire "AccessDenied" },
+    { name "slow_down" wire "SlowDown_503" },
+  ]
+}

@@ -1,0 +1,104 @@
+bcl { edition 2 strict true }
+
+protocol agent_tasking {
+  version "1.0 hypothetical"
+  tier "B"
+  oracle "future oracle TBD"
+  bearer "dtn_bundle | quic | websocket"
+  security "noise ml_kem"
+  framing "length_prefixed varint cbor"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    unknown_fields "preserve"
+    max_task "1mb"
+    max_progress_rate "10_per_second"
+    cancel_grace "declared_per_task"
+  }
+}
+
+map task {
+  wire "task"
+  target "agent.task"
+  args ""
+}
+
+map progress {
+  wire "progress"
+  target "agent.progress"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option heartbeat_interval {
+  type "seconds"
+  default 30
+}
+
+message task {
+  field id { wire "uuid" }
+  field capability { wire "string" }
+  field input { wire "bytes" }
+  field deadline { wire "timestamp" }
+  field budget { wire "decimal" }
+}
+
+message result {
+  field id { wire "uuid" }
+  field status { wire "token" }
+  field output { wire "bytes" }
+}
+
+message progress {
+  field id { wire "uuid" }
+  field percent { wire "u8" constraint "in 0..100" }
+  field stage { wire "token" constraint "in {queued, running, blocked}" }
+  field note { wire "string" optional true }
+}
+
+message cancel {
+  field id { wire "uuid" }
+  field reason { wire "token" constraint "in {user, deadline, budget}" }
+  field grace_seconds { wire "u32" }
+}
+
+message accept {
+  field id { wire "uuid" }
+  field agent_id { wire "uuid" }
+  field expires { wire "timestamp" }
+  field signature { wire "bytes" }
+}
+
+message heartbeat {
+  field agent_id { wire "uuid" }
+  field load { wire "f64" }
+  field capabilities { wire "string" repeated true }
+  field sent_at { wire "timestamp" }
+}
+
+session main {
+  states ["initial", "active", "closed", "cancelling"]
+  transitions [
+    { from "initial" event "TASK" to "active" args "" action "" },
+    { from "active" event "TASK" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "active" event "PROGRESS" to "active" args "" action "" },
+    { from "active" event "CANCEL" to "cancelling" args "" action "" },
+    { from "cancelling" event "RESULT" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "deadline_exceeded" wire "deadline_exceeded" },
+    { name "budget_exhausted" wire "budget_exhausted" },
+    { name "capability_unknown" wire "capability_unknown" },
+  ]
+}

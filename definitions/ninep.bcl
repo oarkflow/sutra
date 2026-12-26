@@ -1,0 +1,92 @@
+bcl { edition 2 strict true }
+
+protocol ninep {
+  version "9P2000.L"
+  tier "A"
+  oracle "Linux v9fs"
+  bearer "tcp | unix | virtio"
+  security "none | tls"
+  framing "length_prefixed typed tagged"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    msize "negotiated"
+    msize_cap "negotiated_minimum"
+    dotl_extensions "version_gated"
+  }
+}
+
+map Twalk_Topen_Tread {
+  wire "Twalk/Topen/Tread"
+  target "file.handle_io"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option msize {
+  type "bytes"
+  default 8192
+}
+
+message message {
+  field size { wire "u32le" }
+  field type { wire "u8" }
+  field tag { wire "u16le" }
+  field body { wire "bytes" }
+}
+
+message walk {
+  field fid { wire "u32le" }
+  field newfid { wire "u32le" }
+  field names { wire "string" repeated true }
+}
+
+message version {
+  field msize { wire "u32le" }
+  field version { wire "string" }
+}
+
+message attach {
+  field fid { wire "u32le" }
+  field afid { wire "u32le" }
+  field uname { wire "string" }
+  field aname { wire "string" }
+}
+
+message read {
+  field fid { wire "u32le" }
+  field offset { wire "u64le" }
+  field count { wire "u32le" }
+}
+
+message clunk {
+  field fid { wire "u32le" }
+}
+
+session main {
+  states ["initial", "active", "closed", "negotiating", "attached"]
+  transitions [
+    { from "initial" event "TWALK_TOPEN_TREAD" to "active" args "" action "" },
+    { from "active" event "TWALK_TOPEN_TREAD" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "TVERSION" to "negotiating" args "" action "" },
+    { from "negotiating" event "RVERSION" to "active" args "" action "" },
+    { from "active" event "TATTACH" to "attached" args "" action "" },
+    { from "attached" event "TCLUNK" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "file_not_found" wire "rerror_enoent" },
+    { name "permission_denied" wire "rerror_eacces" },
+    { name "fid_in_use" wire "rerror_fid_already_in_use" },
+  ]
+}

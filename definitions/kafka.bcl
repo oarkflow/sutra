@@ -1,0 +1,103 @@
+bcl { edition 2 strict true }
+
+protocol kafka {
+  version "3.x"
+  tier "B"
+  oracle "kcat, official clients"
+  bearer "tcp | tls"
+  security "sasl | tls"
+  framing "length_prefixed api_key versioned"
+  reliability "delivery: at_least_once, ordering: per_connection"
+  compliance {
+    record_batch "compressed"
+    idempotent_producer "producer_id_and_epoch"
+    max_request_size "broker_configured"
+  }
+}
+
+map Produce {
+  wire "Produce"
+  target "queue.append"
+  args ""
+}
+
+map Fetch {
+  wire "Fetch"
+  target "queue.read"
+  args ""
+}
+
+option max_message {
+  type "bytes"
+  default 16777216
+}
+
+option request_timeout_ms {
+  type "count"
+  default 30000
+}
+
+message request {
+  field api_key { wire "i16be" }
+  field api_version { wire "i16be" }
+  field correlation_id { wire "i32be" }
+  field client_id { wire "string" }
+  field body { wire "bytes" }
+}
+
+message record_batch {
+  field base_offset { wire "i64be" }
+  field records { wire "bytes" }
+  field crc { wire "u32be" }
+}
+
+message produce_request {
+  field acks { wire "i16be" constraint "in -1..1" }
+  field timeout_ms { wire "i32be" }
+  field topics { wire "bytes" repeated true }
+}
+
+message fetch_request {
+  field replica_id { wire "i32be" }
+  field max_wait_ms { wire "i32be" }
+  field min_bytes { wire "i32be" }
+  field topics { wire "bytes" repeated true }
+}
+
+message metadata_response {
+  field brokers { wire "bytes" repeated true }
+  field controller_id { wire "i32be" }
+  field topics { wire "bytes" repeated true }
+}
+
+message offset_commit {
+  field group_id { wire "string" }
+  field generation_id { wire "i32be" }
+  field member_id { wire "string" }
+  field topics { wire "bytes" repeated true }
+}
+
+session main {
+  states ["initial", "active", "closed", "rebalancing"]
+  transitions [
+    { from "initial" event "PRODUCE" to "active" args "" action "" },
+    { from "active" event "PRODUCE" to "active" args "" action "" },
+    { from "any" event "CLOSE" to "closed" args "" action "" },
+    { from "initial" event "API_VERSIONS" to "active" args "" action "" },
+    { from "active" event "METADATA" to "active" args "" action "" },
+    { from "active" event "JOIN_GROUP" to "rebalancing" args "" action "" },
+    { from "rebalancing" event "SYNC_GROUP" to "active" args "" action "" },
+  ]
+}
+
+errors {
+  entries [
+    { name "malformed" wire "protocol_error" },
+    { name "unauthorized" wire "auth_error" },
+    { name "not_found" wire "not_found" },
+    { name "too_large" wire "message_too_large" },
+    { name "unknown_topic_or_partition" wire "3_unknown_topic_or_partition" },
+    { name "not_leader_or_follower" wire "6_not_leader_or_follower" },
+    { name "offset_out_of_range" wire "1_offset_out_of_range" },
+  ]
+}
